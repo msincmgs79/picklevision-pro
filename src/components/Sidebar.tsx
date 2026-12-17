@@ -7,7 +7,7 @@ import { createClient } from "../lib/supabase/client";
 import { isSupabaseConfigured } from "../lib/supabase/config";
 import { liveMatches } from "../lib/competition/data";
 
-const links = [
+export const links = [
   { section: "Overview" },
   { href: "/", label: "Dashboard", icon: "▦" },
   { href: "/matches", label: "My Matches", icon: "▤" },
@@ -63,30 +63,7 @@ export default function Sidebar() {
         </div>
       </Link>
 
-      {links.map((l, i) =>
-        "section" in l ? (
-          <div key={i} className="nav-section">
-            {l.section}
-          </div>
-        ) : (
-          <Link
-            key={l.href}
-            href={l.href!}
-            className={
-              "nav-link" +
-              (pathname === l.href || ("prefix" in l && l.prefix && pathname?.startsWith(l.href + "/")) ? " active" : "")
-            }
-          >
-            <span className="nav-icon">{l.icon}</span>
-            {l.label}
-            {"live" in l && l.live && liveMatches().length > 0 && (
-              <span className="cp-pill live" style={{ marginLeft: "auto", padding: "1px 7px", fontSize: 10.5 }}>
-                LIVE
-              </span>
-            )}
-          </Link>
-        )
-      )}
+      <NavLinks />
 
       <div style={{ marginTop: "auto", padding: "12px 6px 4px" }}>
         <Link href="/upgrade" className="btn btn-primary" style={{ width: "100%", justifyContent: "center", fontSize: 13, marginBottom: 10 }}>
@@ -127,5 +104,40 @@ export default function Sidebar() {
         )}
       </div>
     </aside>
+  );
+}
+
+/** The main navigation list, shared by the desktop sidebar and the mobile menu. */
+export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname();
+  return (
+    <>
+      {links.map((l, i) =>
+        "section" in l ? (
+          <div key={i} className="nav-section">
+            {l.section}
+          </div>
+        ) : (
+          <Link
+            key={l.href}
+            href={l.href!}
+            onClick={onNavigate}
+            className={
+              "nav-link" +
+              (pathname === l.href || ("prefix" in l && l.prefix && pathname?.startsWith(l.href + "/")) ? " active" : "")
+            }
+          >
+            <span className="nav-icon">{l.icon}</span>
+            {l.label}
+            {"live" in l && l.live && liveMatches().length > 0 && (
+              <span className="cp-pill live" style={{ marginLeft: "auto", padding: "1px 7px", fontSize: 10.5 }}>
+                LIVE
+              </span>
+            )}
+          </Link>
+        )
+      )}
+
+    </>
   );
 }
