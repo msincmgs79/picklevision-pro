@@ -1,0 +1,107 @@
+import Link from "next/link";
+import { CourtCard, LiveDot, MatchRow, SampleDataNote, SectionHead } from "../../components/competition/ui";
+import {
+  getClub,
+  getEvent,
+  getMe,
+  getSessions,
+  liveMatches,
+  nextMatchFor,
+  teamLabel,
+  timeOf,
+  getCourt,
+} from "../../lib/competition/data";
+
+export default function CompeteHome() {
+  const club = getClub();
+  const event = getEvent();
+  const live = liveMatches();
+  const me = getMe();
+  const mine = nextMatchFor(me.id);
+
+  return (
+    <div>
+      <section className="cp-hero">
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <span className="cp-pill live">
+            <LiveDot /> Live now
+          </span>
+          <span className="cp-mono">
+            {live.length} of {club.courtCount} courts
+          </span>
+        </div>
+        <h1>{event.name}</h1>
+        <p className="muted">{event.dayLabel} · watch every court live, with the score on screen.</p>
+        <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
+          <Link href="/compete/live" className="btn btn-primary">Watch live courts</Link>
+          <Link href="/compete/draws" className="btn">Draws</Link>
+          <Link href="/compete/schedule" className="btn">Order of play</Link>
+        </div>
+      </section>
+
+      {(mine.live || mine.next) && (
+        <>
+          <SectionHead title="Your matches" href="/compete/me" linkLabel="My events" />
+          <div className="cp-list">
+            {mine.live && <MatchRow m={mine.live} mine />}
+            {mine.next && (
+              <div className="cp-row mine">
+                <div className="cp-ct">{mine.next.courtId ? `CT ${getCourt(mine.next.courtId)?.number}` : "TBC"}</div>
+                <div style={{ flex: 1 }}>
+                  <div className="cp-mono">Up next · {timeOf(mine.next.startsAt)}</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {teamLabel(mine.next.teamA)} <span className="muted">v</span> {teamLabel(mine.next.teamB)}
+                  </div>
+                </div>
+                <span className="cp-pill good">You</span>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      <SectionHead title="On court now" href="/compete/live" />
+      <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+        {live.map((m) => (
+          <CourtCard key={m.id} m={m} />
+        ))}
+      </div>
+
+      <SectionHead title={`This week at ${club.shortName.replace(" Pickleball", "")}`} />
+      <div className="cp-list">
+        {getSessions().map((s) => (
+          <div key={s.id} className="cp-row">
+            <div className="cp-ct">{s.kind === "ladder" ? "LDR" : s.kind === "clinic" ? "CLN" : "OPEN"}</div>
+            <div style={{ flex: 1, fontWeight: 600 }}>{s.title}</div>
+            <span className="cp-mono" style={{ color: "var(--text)" }}>{s.when}</span>
+          </div>
+        ))}
+      </div>
+
+      <SectionHead title="For referees, organisers and venues" />
+      <div className="cp-quick">
+        <Link href="/compete/score">
+          <span className="cp-quick-icon">◉</span>
+          <span className="cp-quick-title">Score a match</span>
+          <span className="cp-quick-sub">Enter the court code from the TD</span>
+        </Link>
+        <Link href="/compete/club">
+          <span className="cp-quick-icon">▦</span>
+          <span className="cp-quick-title">Run the event</span>
+          <span className="cp-quick-sub">Courts, queue, draws, check-in</span>
+        </Link>
+        <Link href="/compete/club/screens">
+          <span className="cp-quick-icon">▭</span>
+          <span className="cp-quick-title">Venue TVs &amp; stream</span>
+          <span className="cp-quick-sub">Court boards and score overlays</span>
+        </Link>
+        <Link href="/analysis">
+          <span className="cp-quick-icon">✦</span>
+          <span className="cp-quick-title">PickleVision AI</span>
+          <span className="cp-quick-sub">Turn match video into coaching</span>
+        </Link>
+      </div>
+      <SampleDataNote />
+    </div>
+  );
+}

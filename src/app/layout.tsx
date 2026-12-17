@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import Sidebar from "../components/Sidebar";
-import MobileNav from "../components/MobileNav";
-import MobileTopBar from "../components/MobileTopBar";
+import "./competition.css";
+import AppChrome from "../components/AppChrome";
 import ServiceWorkerRegister from "../components/ServiceWorkerRegister";
 import InstallPrompt from "../components/InstallPrompt";
 import { createClient } from "../lib/supabase/server";
@@ -75,20 +74,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body>
-        {loggedIn ? (
-          <>
-            <MobileTopBar />
-            <div className="app">
-              <Sidebar />
-              <main className="main">{children}</main>
-            </div>
-            <MobileNav />
-          </>
-        ) : (
-          <div className="app">
-            <main className="main">{children}</main>
-          </div>
-        )}
+        <AppChrome loggedIn={loggedIn}>{children}</AppChrome>
         <ServiceWorkerRegister />
         <InstallPrompt />
       </body>
