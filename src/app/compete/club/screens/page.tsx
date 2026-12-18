@@ -9,6 +9,12 @@ export default function Screens() {
   return (
     <div style={{ maxWidth: 900 }}>
       <PageIntro title="TVs & stream" sub="Open a board on any TV browser, or add an overlay to OBS. They update live from the referee's phone." />
+      <div className="card" style={{ marginBottom: 16, borderColor: "rgba(163,230,53,0.45)" }}>
+        <div className="eyebrow">Venue TV · recommended</div>
+        <div className="section-title" style={{ marginTop: 4 }}>Rotating competition screen</div>
+        <p className="muted" style={{ fontSize: 14, marginTop: 4 }}>Cycles every 15 seconds through live courts, each draw, the order of play and ladder results. Point a TV&apos;s kiosk browser at <code>/tv/show</code>.</p>
+        <Link href="/tv/show?from=/compete/club/screens" className="btn btn-primary btn-sm" style={{ marginTop: 12 }}>Open rotating screen ↗</Link>
+      </div>
       <div className="grid" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
         <div className="card">
           <div className="eyebrow">Venue TV</div>

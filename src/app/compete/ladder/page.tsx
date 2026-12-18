@@ -11,7 +11,6 @@ export default function Ladder() {
         eyebrow="Ladder night"
         title="Wed 17 Dec results"
         sub="20 players · 4 pools · top two move up a pool, bottom two move down."
-        right={<Link href="/tv/results" className="btn btn-sm">▭ Open TV board</Link>}
       />
       <div className="grid" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
         {pools.map((pool) => (
