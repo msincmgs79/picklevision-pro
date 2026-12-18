@@ -12,7 +12,7 @@ export default function ScheduleBoard() {
   return (
     <div className="tv">
       <TvHead title="Order of play" sub={`${event.name} · today`} />
-      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoRows: "min-content", gap: "1vw", alignContent: "start" }}>
+      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gridAutoRows: "min-content", gap: "1em", alignContent: "start" }}>
         {ms.map((m) => {
           const court = getCourt(m.courtId ?? "");
           const live = m.status === "live";

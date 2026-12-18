@@ -413,14 +413,14 @@ a.cp-row:hover { background: var(--surface-2); }
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 2.2vw 2.6vw;
-  gap: 1.6vw;
+  padding: 2.2em 2.6em;
+  gap: 1.6em;
   background: radial-gradient(ellipse at top right, rgba(163, 230, 53, 0.08), transparent 45%), var(--bg);
   font-size: 1vw;
 }
 .tv-head { display: flex; justify-content: space-between; align-items: center; }
 .tv-title { font-size: 2.6em; font-weight: 900; letter-spacing: -0.02em; line-height: 1; }
-.tv-grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr); gap: 1.1vw; min-height: 0; }
+.tv-grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr); gap: 1.1em; min-height: 0; }
 .tv-court {
   background: var(--surface);
   border: 2px solid var(--border);
@@ -491,3 +491,35 @@ a.cp-row:hover { background: var(--surface-2); }
 }
 .tv .cp-bm-team { font-size: 1em; padding: 0.35em 0.8em; }
 .tv .cp-bm-meta { padding: 0.3em 0.8em; }
+
+/* Inside the rotator the board is a 16:9 stage that fits any screen: a TV,
+   a laptop, or a phone turned sideways and mirrored/cast to a TV. */
+/* Boards are laid out on a fixed 1920×1080 canvas and scaled as a whole, so a
+   phone mirrored to a TV shows exactly what a 1080p TV shows. */
+.tvr-stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform: translate(-50%, -50%) scale(var(--tvr-s, 1)); }
+.tvr .tv { width: 1920px; height: 1080px; font-size: 19.2px; }
+.tvr-turn { display: none; }
+@media (orientation: portrait) and (max-width: 860px) {
+  .tvr-turn {
+    display: flex; position: absolute; top: 16px; left: 16px; right: 16px; justify-content: center;
+    padding: 10px 14px; border-radius: 12px; background: rgba(15, 22, 38, 0.92);
+    border: 1px solid var(--border-light); color: var(--text); font-size: 14px; text-align: center;
+  }
+}
+.tvr-ctrl { width: max-content; max-width: calc(100vw - 24px); }
+@media (max-width: 480px) { .tvr-ctrl { gap: 6px; padding: 6px 8px; } .tvr-ctrl .cp-mono { font-size: 10px; } }
+
+/* Stream sheet */
+.st-back { position: fixed; inset: 0; z-index: 80; background: rgba(4, 7, 14, 0.7); display: flex; align-items: flex-end; justify-content: center; }
+@media (min-width: 640px) { .st-back { align-items: center; } }
+.st-sheet {
+  width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border-light);
+  border-radius: 18px 18px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px;
+}
+@media (min-width: 640px) { .st-sheet { border-radius: 16px; } }
+.st-opt { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.st-opt h3 { margin: 0; font-size: 16px; }
+.st-opt p { margin: 0; font-size: 13.5px; color: var(--text-muted); line-height: 1.45; }
+.st-url { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; color: var(--text-muted); word-break: break-all; }
+.st-label-long { display: inline; }
+@media (max-width: 420px) { .st-label-long { display: none; } }

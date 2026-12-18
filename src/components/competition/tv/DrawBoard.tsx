@@ -17,7 +17,7 @@ export default function DrawBoard({ divisionId }: { divisionId: string }) {
   return (
     <div className="tv">
       <TvHead title={`Draw · ${div.name}`} sub={`${event.name} · ${div.code}`} />
-      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "1.4vw", minHeight: 0 }}>
+      <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "1.4em", minHeight: 0 }}>
         {ROUNDS.map(([code, label]) => {
           const rm = ms.filter((m) => m.round === code);
           return (

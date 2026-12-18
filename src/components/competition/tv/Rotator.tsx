@@ -37,6 +37,15 @@ export default function Rotator({
     return () => clearTimeout(t);
   }, [i, paused, seconds, go, n, tick]);
 
+  // Fit the 1920×1080 canvas to whatever screen this is (TV, laptop, phone).
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const fit = () => setScale(Math.min(window.innerWidth / 1920, window.innerHeight / 1080));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
   // Hide the controls after a few seconds so the TV shows only the board.
   useEffect(() => {
     setChrome(true);
@@ -60,14 +69,22 @@ export default function Rotator({
   // Ask the browser for real full screen on first tap (TVs in kiosk mode
   // already are). Ignored where not allowed.
   const enterFullscreen = () => {
-    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+    document.documentElement
+      .requestFullscreen()
+      .then(() => {
+        // Phones: turn the board sideways so it fills the TV when mirrored.
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        return o?.lock?.("landscape");
+      })
+      .catch(() => {});
   };
 
   return (
-    <div className="tvr" onClick={() => { enterFullscreen(); setPaused((p) => !p); }} onMouseMove={() => setChrome(true)}>
+    <div className="tvr" style={{ ["--tvr-s" as string]: scale } as React.CSSProperties} onClick={() => { enterFullscreen(); setPaused((p) => !p); }} onMouseMove={() => setChrome(true)}>
       {slides.map((s, k) => (
         <div key={k} className={"tvr-slide" + (k === i ? " on" : "")} aria-hidden={k !== i}>
-          {s}
+          <div className="tvr-stage">{s}</div>
         </div>
       ))}
       {n > 1 && (
@@ -75,6 +92,7 @@ export default function Rotator({
           <i key={`${i}-${tick}-${paused}`} style={{ animationDuration: `${seconds}s`, animationPlayState: paused ? "paused" : "running" }} />
         </div>
       )}
+      <div className="tvr-turn" aria-hidden="true">Turn your phone sideways for the full board</div>
       <div className={"tvr-ctrl" + (chrome || paused ? " show" : "")} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="btn btn-sm" onClick={() => go(-1)} aria-label="Previous screen">‹</button>
         <span className="cp-mono" style={{ color: "var(--text)" }}>
