@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import CompeteNav from "../../components/competition/CompeteNav";
+import StreamButton from "../../components/competition/StreamButton";
+import { Suspense } from "react";
 import { getClub, liveMatches } from "../../lib/competition/data";
 
 export const metadata: Metadata = {
@@ -22,6 +24,9 @@ export default function CompeteLayout({ children }: { children: React.ReactNode 
             <div className="cp-mono">Competition · powered by PickleVision</div>
           </div>
         </Link>
+        <Suspense fallback={null}>
+          <StreamButton />
+        </Suspense>
       </div>
       <CompeteNav liveCount={liveMatches().length} />
       {children}

@@ -470,3 +470,24 @@ a.cp-row:hover { background: var(--surface-2); }
   clip: rect(0, 0, 0, 0);
   border: 0;
 }
+
+/* TV rotation (/tv/show) */
+.tvr { position: fixed; inset: 0; background: var(--bg); overflow: hidden; cursor: pointer; }
+.tvr-slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 0.6s ease, visibility 0.6s; }
+.tvr-slide.on { opacity: 1; visibility: visible; }
+.tvr-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.06); }
+.tvr-bar i { display: block; height: 100%; width: 100%; background: var(--primary); transform-origin: left; animation: tvr-fill linear forwards; }
+@keyframes tvr-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.tvr-ctrl {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  background: rgba(15, 22, 38, 0.92); border: 1px solid var(--border-light); border-radius: 12px;
+  opacity: 0; pointer-events: none; transition: opacity 0.3s; cursor: default;
+}
+.tvr-ctrl.show { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .tvr-slide, .tvr-ctrl { transition: none; }
+  .tvr-bar i { animation: none; transform: scaleX(1); opacity: 0.4; }
+}
+.tv .cp-bm-team { font-size: 1em; padding: 0.35em 0.8em; }
+.tv .cp-bm-meta { padding: 0.3em 0.8em; }
