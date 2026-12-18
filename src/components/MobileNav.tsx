@@ -8,12 +8,14 @@ const left = [
   { href: "/matches", label: "Matches", icon: "▤" },
 ];
 const right = [
-  { href: "/analysis", label: "Shots", icon: "✦" },
+  { href: "/compete", label: "Compete", icon: "⚑" },
   { href: "/ratings", label: "Ratings", icon: "★" },
 ];
 
 // Bottom tab bar shown only on small screens (the sidebar is hidden there).
 // The centre Record action is a raised FAB — the signature primary action.
+// Shot Explorer is reached from the dashboard and each match, which frees this
+// slot for Compete (keeps the bar at 5 destinations).
 export default function MobileNav() {
   const pathname = usePathname();
   const isActive = (href: string) =>
