@@ -1,2 +1,3 @@
 .env
 golden/out/
+__pycache__/
