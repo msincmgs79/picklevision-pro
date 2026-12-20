@@ -5,6 +5,14 @@
 ## 1. The rule
 Every app feature must work exactly as it does today. Users must not notice the move, apart from analysis getting faster.
 
+## 1a. What I found in Railway and Cloudflare (20 Dec)
+- **The backend is already in GitHub:** the `backend` branch of `msincmgs79/picklevision-pro`, folder `railway/` (`main.py`, `Dockerfile`, `requirements.txt`, `models/best.pt`). Railway auto-deploys that branch with the Dockerfile on port 8000. The service is currently **sleeping** (serverless).
+- **It already runs its own models, on CPU:** the "PickleVision v1" ball model (`models/best.pt`, YOLO11s fine-tune, `USE_LOCAL_MODEL=1`) and a stock `yolo11n.pt` person model, both through **Ultralytics**. Roboflow (`pickleball-detection/4`, `coco/50`) and colour detection are fallbacks. Gemini 2.5 Flash handles coaching.
+- **That makes the move easier:** the same Docker image runs on the laptop. The only change is installing the CUDA build of PyTorch instead of the CPU build (one Dockerfile line, plus `--gpus all`). The same code, models and outputs on a faster GPU means the results stay the same.
+- **CORS is already `*`**, so a new hostname works with no backend change.
+- **Licence flag:** Ultralytics is AGPL-3.0. Using it in a paid closed product needs an Ultralytics Enterprise licence. That's true today on Railway too, and moving to the laptop doesn't change it. Phase 3 replaces it with Apache or MIT models (RF-DETR, RTMDet, TrackNetV3).
+- **No domain on Cloudflare yet:** the Picklevision Cloudflare account has no domains, and the app runs on `picklevision-clean.vercel.app`. A fixed tunnel address needs a domain on Cloudflare (about $10 a year through Cloudflare Registrar, which Martin would need to buy). The free fallback is Tailscale Funnel, which gives a fixed `*.ts.net` address.
+
 ## 2. What moves (from the picklevision-pro code)
 The browser calls the backend directly at `NEXT_PUBLIC_RAILWAY_INFERENCE_URL` (`src/lib/analysis.ts`). The Vercel route `/api/analyze` uses `RAILWAY_INFERENCE_URL`.
 
@@ -37,7 +45,7 @@ On non-Enterprise plans, Cloudflare cuts off any request that waits more than **
 
 ## 5. Steps
 **Phase 0: before anything is switched off**
-1. **Find the backend code and put it in GitHub.** It isn't in picklevision-pro or any repo I can reach. Railway's dashboard shows which repo or folder it deploys from.
+1. ~~Find the backend code~~: found on the `backend` branch, `railway/`. Make a laptop Dockerfile (CUDA torch) next to the Railway one, so Railway keeps working until the switch.
 2. **Copy every Railway environment variable** (Roboflow key, Gemini key, Supabase / R2 settings, CORS origins).
 3. **Build the golden test set while Railway is still running:** 10 real matches with court corners. Save Railway's JSON for `/infer`, `/track` (full), `/players`, `/player-breakdown` and `/analyze-shots`. This is the baseline we compare against.
 
@@ -71,7 +79,7 @@ On non-Enterprise plans, Cloudflare cuts off any request that waits more than **
 There is no automatic fallback once Railway is deleted, so when the laptop is down, analysis is down. That trade-off comes with leaving Railway completely.
 
 ## 7. Needed from Martin
-1. Where the Railway backend code lives.
+1. ~~Where the backend lives~~ (found).
 2. A domain on Cloudflare for the fixed API address (PickleVision's own domain is ideal).
 3. Reconnect the Roboflow connector (its sign-in expired) when we reach step 11.
 
