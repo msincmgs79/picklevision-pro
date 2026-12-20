@@ -1,0 +1,24 @@
+# Run from C:\Users\marti\picklevision-gpu\laptop-server (setup.ps1 does this).
+services:
+  api:
+    build:
+      context: ../backend          # checkout of the backend branch
+      dockerfile: ../laptop-server/Dockerfile.gpu
+    image: picklevision-api-gpu
+    container_name: picklevision-api
+    restart: always                # comes back after crashes, Docker restarts and reboots
+    env_file: .env
+    environment:
+      INFER_DEVICE: "${INFER_DEVICE:-0}"
+    ports:
+      - "127.0.0.1:8000:8000"      # localhost only; the tunnel is the only way in
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
