@@ -1,91 +1,82 @@
-# Plan: switching PickleVision analysis to the RTX 4070 laptop with no feature changes
+# Plan: replacing Railway with the RTX 4070 laptop, with no feature changes
 
-*Written 20 Dec 2026. This is a research plan, and nothing has been built yet.*
+*Updated 20 Dec 2026, after Martin decided to leave Railway completely and keep the laptop on 24/7. This is a research plan, and nothing has been built yet.*
 
-## 1. The rule this plan follows
-The app must look and behave exactly the same for every user. That means:
-- **No frontend change is needed to switch over.** The browser keeps calling the same Railway URLs, with the same requests, and gets the same JSON shapes back.
-- **Railway falls back automatically.** If the laptop is asleep, offline or busy, Railway uses Roboflow as it does today, so nobody sees an error.
-- **One switch turns it off.** Unsetting one Railway environment variable puts everything back to how it is today, within a minute.
-- **New models go live only when they score at least as well as today's on the same test videos.**
+## 1. The rule
+Every app feature must work exactly as it does today. Users must not notice the move, apart from analysis getting faster.
 
-## 2. What the app uses today (from the picklevision-pro code)
-The browser calls the Railway FastAPI service directly (`NEXT_PUBLIC_RAILWAY_INFERENCE_URL`, in `src/lib/analysis.ts`).
+## 2. What moves (from the picklevision-pro code)
+The browser calls the backend directly at `NEXT_PUBLIC_RAILWAY_INFERENCE_URL` (`src/lib/analysis.ts`). The Vercel route `/api/analyze` uses `RAILWAY_INFERENCE_URL`.
 
-| Endpoint | Feature in the app | Engine today | Moves to laptop? |
+| Endpoint | Feature | Today | After the move |
 |---|---|---|---|
-| `/infer` | Ball detection, in/out calls, ball map | Roboflow RF-DETR (`picklevision-pro/2`) + court homography | **Yes** (ball detection only) |
-| `/track` | Ball trajectories / rallies (20 s window or full video) | Roboflow, "local" (PickleVision v1) or colour detector | **Yes** |
-| `/players` | Player court coverage + heatmap grid, kitchen % | Person detector | **Yes** |
-| `/player-breakdown` (+ `-status`) | Per-player cards: coverage, rating, coach notes | Person detector + Gemini | **Only the detection part**; Gemini stays |
-| `/analyze-shots` | AI Shot Breakdown, the 5 skill ratings | Gemini 2.5 Flash | **No**, stays on Railway |
-| `/reel` | Highlight reel cutting | ffmpeg on Railway | **No** |
-| Drills, coach, Stripe, share, storage | Vercel API routes | Vercel / Supabase | **No** |
+| `/infer` | Ball detection, in/out, ball map | Railway + Roboflow hosted | Laptop (Roboflow at first, then a local model) |
+| `/track` | Ball trajectories / rallies | Railway + Roboflow / colour detector | Laptop |
+| `/players` | Coverage heatmap, kitchen % | Railway person detector | Laptop |
+| `/player-breakdown` (+ `-status`) | Per-player cards (already starts a background job and polls it) | Railway + Gemini | Laptop + Gemini |
+| `/analyze-shots` | AI Shot Breakdown | Railway → Gemini | Laptop → Gemini (same API key) |
+| `/reel` | Highlight reel download (returns an MP4) | Railway ffmpeg | Laptop ffmpeg |
 
-Only the per-frame vision work moves. Court calibration, in/out logic, trajectory grouping, Gemini coaching, credits and billing all stay exactly where they are.
+The rest stays where it is: Vercel (UI and API routes), Supabase (login, database) and storage (Supabase or R2). The laptop takes over Railway's job and nothing else.
 
-**A catch I found in the code:** the Match Player shows the detector name from the `detector` field. It recognises only `"local"` and `"roboflow"`, and anything else is shown as "basic (colour)" (`MatchPlayer.tsx` line 1339). The laptop must report `"roboflow"` while it runs the same model, or we add one label line to the UI before any new model goes live.
-
-## 3. Recommended design: the laptop as a "GPU worker" behind Railway
-
+## 3. Design
 ```
-Browser → Railway (unchanged URLs + JSON)
-             │
-             ├─ LOCAL_GPU_URL set and laptop healthy? → Laptop GPU worker (via Cloudflare Tunnel)
-             │                                          returns detections, same shape
-             └─ otherwise / error / timeout ─────────→ Roboflow hosted (exactly as today)
+Browser → https://api.<your-domain> (Cloudflare Tunnel, no open ports)
+             → Laptop: the same FastAPI backend in Docker with GPU access
+                  ├ pulls the video from Supabase or R2 by signed URL (as today)
+                  ├ ball and person detection (Roboflow hosted at first, then local GPU)
+                  └ Gemini for the coaching text (as today)
 ```
+- **Same code, same environment:** run the existing backend unchanged in **Docker Desktop on Windows** (WSL2 with NVIDIA GPU support), with the restart policy set to `always`. This is the closest match to how Railway runs it, and ffmpeg and Python versions stay the same.
+- **Fixed address:** a Cloudflare Tunnel with a fixed hostname on your domain (for example `api.picklevision.app`). A random `trycloudflare.com` address won't do, because it changes on every restart.
+- **The frontend needs no code change to switch over.** Update the two Vercel environment variables to the new address and redeploy. `NEXT_PUBLIC_` values are baked in at build time, so the redeploy is required.
 
-- **Railway stays in charge.** It downloads the video, samples frames, maps points to the court and builds the result as today. The only change is which detector it calls for each batch of frames. This is the same design already written up in `docs/self-host-plan.md`, with the laptop in place of Modal.
-- **Laptop worker:** a small Python FastAPI app on the laptop with one endpoint, `POST /detect` (`{frames, model: "ball" | "person"}` → detections in `{x, y, w, h, class, confidence}` form). It is protected by a secret key header.
-- **Connection:** Cloudflare Tunnel (`cloudflared`, free) gives the laptop a fixed https address with no router changes. You already use Cloudflare for R2.
-- **Health check:** Railway calls the laptop's `/health` endpoint, caches the answer for 30 s, and skips the laptop whenever it fails. Each batch gets a timeout of about 20 s and falls back to Roboflow on error.
+## 4. The one real snag: Cloudflare's 125-second limit
+On non-Enterprise plans, Cloudflare cuts off any request that waits more than **125 s** for a reply (error 524). Today `/infer`, full-video `/track` and `/reel` are single long requests. A long match could go over that limit even on the GPU.
+**Fix:** use the same pattern `/player-breakdown` already uses. The request starts a job and returns a `jobId` straight away, and the page polls a status endpoint until the job is done. The screens, buttons and results stay the same; only how the request waits changes. For `/reel`, the laptop saves the MP4 to storage and returns a download link, which also avoids sending large files over your home upload. We build this first and test it on a Vercel preview before the switch.
 
-**Why not point the browser straight at the laptop?** When the laptop sleeps, the whole analysis side of the app would go down, and every feature would depend on your home internet. Putting it behind Railway with a fallback is the only setup that meets the "no feature affected in any way" rule.
+## 5. Steps
+**Phase 0: before anything is switched off**
+1. **Find the backend code and put it in GitHub.** It isn't in picklevision-pro or any repo I can reach. Railway's dashboard shows which repo or folder it deploys from.
+2. **Copy every Railway environment variable** (Roboflow key, Gemini key, Supabase / R2 settings, CORS origins).
+3. **Build the golden test set while Railway is still running:** 10 real matches with court corners. Save Railway's JSON for `/infer`, `/track` (full), `/players`, `/player-breakdown` and `/analyze-shots`. This is the baseline we compare against.
 
-## 4. Steps
+**Phase 1: laptop runs the same backend**
+4. Laptop setup: NVIDIA driver, Docker Desktop with the WSL2 backend and GPU support, and the backend image built from the repo. Power: plugged in, sleep off, lid-close set to do nothing, Windows Update active hours set, and auto-login so Docker starts after a reboot.
+5. `cloudflared` installed as a Windows service, with the fixed hostname. Add the new hostname to the backend's CORS list.
+6. Run the golden set against the laptop. Results must match Railway's (same code and same Roboflow model, so they should be identical apart from Gemini's wording).
+7. Add the job-and-poll change (section 4) and test every feature end to end on a Vercel preview that points at the laptop.
 
-### Phase 0: groundwork (no user-visible change)
-1. **Get the Railway backend code into GitHub.** It is not in picklevision-pro or any repo I can reach. I need to know where `main.py` lives.
-2. **Build a golden test set:** 10 real match videos of different lighting, camera angles and lengths, with court corners saved. For each one, save today's JSON from `/infer`, `/track` (full video), `/players` and `/player-breakdown`.
-3. **Write a comparison script** that checks the same JSON fields and types, plus detections found, in/out agreement, trajectory count, coverage grid similarity and net %, and the gap from today's output.
+**Phase 2: switch over**
+8. Change the Vercel variables to the laptop address and redeploy. Keep Railway **asleep but not deleted** for 2 weeks: enable app sleeping, or scale to zero, so it costs little or nothing. Rollback means putting the old URL back and redeploying (about 2 minutes).
+9. Watch for 2 weeks with an uptime monitor (free UptimeRobot or Better Stack) checking `/health` every minute and alerting your phone.
+10. Delete the Railway service.
 
-### Phase 1: same model, new place (results should match)
-4. **Laptop setup (Windows 11, `C:\Users\marti`):** NVIDIA Game Ready/Studio driver, Python 3.11 (native Windows, venv in `C:\Users\marti\picklevision-gpu`), PyTorch CUDA 12.x wheels, `onnxruntime-gpu`. Use WSL2 + Ubuntu only if a library (e.g. mmcv) won't build natively. Power plan: plugged in, sleep off while the worker runs. Install the worker as a Windows service (NSSM) and `cloudflared service install` so both start at boot. Install Roboflow's open-source `inference` server (or `rfdetr` + ONNX Runtime GPU). Download the existing `picklevision-pro/2` RF-DETR weights; Roboflow lets every plan, Free included, download RF-DETR weights. Add a standard COCO person model with an Apache or MIT licence (RF-DETR or RTMDet, not Ultralytics YOLO).
-5. **Build the laptop worker** (`/detect`, `/health`, key check, batching of 16 to 32 frames) (already covered in step 4).
-6. **Railway change, behind a flag:** add `LOCAL_GPU_URL`, `LOCAL_GPU_KEY` and `LOCAL_GPU_MODE=off|shadow|on`. With no variables set, behaviour is identical to today.
-7. **Shadow mode (1 to 2 weeks):** users still get Roboflow results. Railway also sends the same frames to the laptop and logs the differences. Pass mark: results the same as Roboflow within a small tolerance on the golden set and on live traffic.
-8. **Switch on:** `LOCAL_GPU_MODE=on`, with Roboflow fallback still wired. Watch the fallback rate and job times for a week. Rollback means setting it back to `off`.
+**Phase 3: drop Roboflow fees, then upgrade models**
+11. Download the existing `picklevision-pro/2` RF-DETR weights (every Roboflow plan can download RF-DETR weights) and run them on the GPU, with the `detector` value kept as `"roboflow"` or `"local"`. Gate this on the golden set.
+12. Add TrackNetV3, RTMPose and ByteTrack behind a flag. Switch only when they beat the baseline on the golden set. Add the UI label first: the Match Player shows any unknown `detector` value as "basic (colour)" (`MatchPlayer.tsx` line 1339).
+13. New outputs (hits, bounces, shot types) come back as new optional JSON fields, so existing screens are untouched.
 
-### Phase 2: better models (only if they beat today's)
-9. Add TrackNetV3 ball tracking, RTMPose and ByteTrack in the worker as new model options (`model: "ball_v2"`). They sit behind a second flag, `LOCAL_GPU_BALL_MODEL`.
-10. Fine-tune TrackNetV3 on pickleball frames (existing Roboflow labels plus new ones). Run the golden set and switch only if detections and in/out agreement are at least as good.
-11. Add the detector label to the UI first (for example "PickleVision v2 (AI)"), then flip the flag.
-
-### Phase 3: new features (added on, existing ones untouched)
-12. Hit and bounce events, shot types and richer heatmaps come back as **new optional JSON fields**. The current UI ignores fields it doesn't know, so nothing changes until we build screens for them.
-
-## 5. Risks and how each is covered
+## 6. 24/7 laptop risks
 | Risk | Cover |
 |---|---|
-| Laptop off, asleep or rebooting | Health check plus automatic Roboflow fallback |
-| Home upload speed too slow for frame batches | Send JPEG frames at the current sample rate; shadow mode measures it before go-live. If it's too slow, send the signed video URL to the laptop and let it download the video itself |
-| Results differ from today | Phase 1 uses the same weights; shadow mode plus the golden set gate every change |
-| Laptop overheating or VRAM limits | One job at a time (queue); 8 GB is plenty for these models |
-| Security of an exposed laptop | Tunnel only (no open ports), secret key header, worker does detection only and holds no database keys |
-| Credits and billing | Unchanged, because credit checks happen in the browser and Supabase before the call |
-| Licence | Only MIT or Apache models in the paid product; RF-DETR Small and Medium are Apache |
+| Power cut | Small UPS (the laptop battery covers the laptop, but the router needs one too) |
+| Home internet drops | Uptime alert; optional 4G backup router |
+| Windows Update reboot | Active hours, auto-login, Docker and cloudflared set to start automatically |
+| Battery wear from being plugged in 24/7 | Turn on the maker's charge limit (60-80%) in its control app |
+| Heat | Cooling pad, lid open or fan profile on "balanced", one GPU job at a time |
+| Security | Tunnel only (no open ports), secrets in a `.env` file outside the repo, the backend's existing auth checks stay |
+| Laptop fails outright | Railway stays asleep for 2 weeks as a fallback. After that, the Docker image means any GPU PC or cloud GPU can run it within an hour |
 
-## 6. What it saves
-`docs/self-host-plan.md` puts Roboflow at about $1.25 per video. On the laptop that cost goes to roughly zero (electricity only). Roboflow stays as the fallback, so you only pay for videos it actually handles.
+There is no automatic fallback once Railway is deleted, so when the laptop is down, analysis is down. That trade-off comes with leaving Railway completely.
 
 ## 7. Needed from Martin
-1. Where the Railway backend code lives (repo or folder), so it can go into GitHub.
-2. Whether it can stay plugged in and awake while matches are being analysed.
-3. The Roboflow connector sign-in has expired; reconnect it if you want me to check the model and export its weights.
+1. Where the Railway backend code lives.
+2. A domain on Cloudflare for the fixed API address (PickleVision's own domain is ideal).
+3. Reconnect the Roboflow connector (its sign-in expired) when we reach step 11.
 
 ## Sources
-- Roboflow weight downloads (all plans, RF-DETR included): https://docs.roboflow.com/deploy/download-roboflow-model-weights
-- RF-DETR licences: https://roboflow.com/model-licenses/rf-detr
+- Cloudflare 524 / 125 s proxy timeout: https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524
 - Cloudflare Tunnel: https://developers.cloudflare.com/tunnel/get-started/
-- Repo: `src/lib/analysis.ts`, `src/components/MatchPlayer.tsx`, `docs/self-host-plan.md`, `docs/architecture.md`
+- Roboflow weight downloads: https://docs.roboflow.com/deploy/download-roboflow-model-weights
+- RF-DETR licences: https://roboflow.com/model-licenses/rf-detr
