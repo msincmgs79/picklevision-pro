@@ -13,6 +13,8 @@ Every app feature must work exactly as it does today. Users must not notice the 
 - **Licence flag:** Ultralytics is AGPL-3.0. Using it in a paid closed product needs an Ultralytics Enterprise licence. That's true today on Railway too, and moving to the laptop doesn't change it. Phase 3 replaces it with Apache or MIT models (RF-DETR, RTMDet, TrackNetV3).
 - **No domain on Cloudflare yet:** the Picklevision Cloudflare account has no domains, and the app runs on `picklevision-clean.vercel.app`. A fixed tunnel address needs a domain on Cloudflare (about $10 a year through Cloudflare Registrar, which Martin would need to buy). The free fallback is Tailscale Funnel, which gives a fixed `*.ts.net` address.
 
+**Update (20 Dec): no Roboflow at all.** Martin decided to drop Roboflow completely. The laptop build runs only local models (PickleVision v1 ball model + local person model), forces an empty Roboflow key, blocks Roboflow's hosts, and relaxes the leftover check that made Player coverage and Player ratings refuse to run without a key. Tested: `/players` and full-video `/track` both succeed with no key (`detector: local`). Phase 3 step 11 below no longer applies.
+
 ## 2. What moves (from the picklevision-pro code)
 The browser calls the backend directly at `NEXT_PUBLIC_RAILWAY_INFERENCE_URL` (`src/lib/analysis.ts`). The Vercel route `/api/analyze` uses `RAILWAY_INFERENCE_URL`.
 

@@ -38,7 +38,7 @@ Step "Checking .env"
 $EnvFile = Join-Path $PSScriptRoot ".env"
 if (-not (Test-Path $EnvFile)) {
   Copy-Item (Join-Path $PSScriptRoot ".env.example") $EnvFile
-  Fail "Created laptop-server\.env from the example. Fill in GEMINI_API_KEY and ROBOFLOW_API_KEY (same values as Railway), then re-run."
+  Fail "Created laptop-server\.env from the example. Fill in GEMINI_API_KEY (same value as Railway), then re-run."
 }
 if (-not (Select-String -Path $EnvFile -Pattern '^GEMINI_API_KEY=.+' -Quiet)) { Fail "GEMINI_API_KEY is empty in laptop-server\.env" }
 
@@ -56,7 +56,7 @@ for ($i = 0; $i -lt 40; $i++) {
 if (-not $ok) { docker logs --tail 80 picklevision-api; Fail "API didn't become healthy. Logs above." }
 
 Step "Checking the API container uses the GPU"
-docker exec picklevision-api python -c "import torch,os; print('CUDA available:', torch.cuda.is_available(), '|', torch.cuda.get_device_name(0) if torch.cuda.is_available() else '-', '| INFER_DEVICE =', os.getenv('INFER_DEVICE'))"
+docker exec picklevision-api python -c "import torch,os; print('CUDA available:', torch.cuda.is_available(), '|', torch.cuda.get_device_name(0) if torch.cuda.is_available() else '-', '| INFER_DEVICE =', os.getenv('INFER_DEVICE'), '| Roboflow key set:', bool(os.getenv('ROBOFLOW_API_KEY')))"
 
 Write-Host "`nAPI is running on http://127.0.0.1:8000 (localhost only)." -ForegroundColor Green
 Write-Host "Next: .\funnel.ps1 to give it a public https address." -ForegroundColor Green

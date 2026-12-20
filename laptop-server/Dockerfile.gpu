@@ -32,6 +32,17 @@ RUN grep -q 'device="cpu"' main.py \
  && sed -i 's/device="cpu"/device=os.getenv("INFER_DEVICE", "cpu")/g' main.py \
  && ! grep -q 'device="cpu"' main.py
 
+# No Roboflow on the laptop. Ball (models/best.pt) and person (yolo11n.pt) detection
+# already run in-process; the only remaining dependency is that /players and
+# /player-breakdown refuse to start ("Roboflow is not configured.") when
+# ROBOFLOW_API_KEY is empty, even though they use the local person model. Relax that
+# gate to "only when local person detection is off". Fails the build if the line
+# changes upstream, so this can't silently stop applying.
+RUN test "$(grep -c 'if not ROBOFLOW_API_KEY:' main.py)" = "2" \
+ && sed -i 's/if not ROBOFLOW_API_KEY:/if not USE_LOCAL_PERSON and not ROBOFLOW_API_KEY:/' main.py \
+ && test "$(grep -c 'if not USE_LOCAL_PERSON and not ROBOFLOW_API_KEY:' main.py)" = "2" \
+ && python -c "import ast; ast.parse(open('main.py').read())"
+
 # Pre-download the stock person model so first request isn't slow / offline-safe.
 RUN python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')" && test -f /app/yolo11n.pt
 

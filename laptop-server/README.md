@@ -9,7 +9,9 @@ live app keeps using Railway until the cut-over step in `docs/local-gpu-plan.md`
 |---|---|
 | `Dockerfile.gpu` | The Railway Dockerfile with the CUDA build of PyTorch, and the models' hard-coded `device="cpu"` made switchable (`INFER_DEVICE`) at build time |
 | `docker-compose.yml` | Runs it with the GPU, `restart: always`, on `127.0.0.1:8000` only |
-| `.env.example` | Same settings as Railway (copy to `.env`; never commit it) |
+| `.env.example` | Settings (only the Gemini key is secret; copy to `.env`; never commit it) |
+
+**No Roboflow.** Ball and player detection run on the laptop's own models (`models/best.pt` = PickleVision v1, `yolo11n.pt` for people). The compose file forces local mode, empties the Roboflow key and blocks Roboflow's hosts. The build also relaxes a leftover check that made Player coverage and Player ratings refuse to run without a Roboflow key, even though they already use the local person model.
 | `setup.ps1` | Checks driver, Docker and GPU, pulls the backend code, builds, starts, health-checks, confirms CUDA |
 | `funnel.ps1` | Free public address through Tailscale Funnel (`https://<laptop>.<tailnet>.ts.net`) |
 | `CLOUDFLARE-TUNNEL.md` | Swap to `https://api.<your-domain>` once a domain is on Cloudflare |
@@ -30,7 +32,7 @@ live app keeps using Railway until the cut-over step in `docs/local-gpu-plan.md`
 ## Run
 ```powershell
 cd C:\Users\marti\picklevision-gpu\laptop-server
-copy .env.example .env      # fill in GEMINI_API_KEY + ROBOFLOW_API_KEY from Railway > Variables
+copy .env.example .env      # fill in GEMINI_API_KEY from Railway > Variables (no Roboflow key needed)
 powershell -ExecutionPolicy Bypass -File .\setup.ps1
 powershell -ExecutionPolicy Bypass -File .\funnel.ps1
 ```
