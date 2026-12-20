@@ -51,8 +51,8 @@ Browser → Railway (unchanged URLs + JSON)
 3. **Write a comparison script** that checks the same JSON fields and types, plus detections found, in/out agreement, trajectory count, coverage grid similarity and net %, and the gap from today's output.
 
 ### Phase 1: same model, new place (results should match)
-4. **Laptop setup:** NVIDIA driver, CUDA 12.x, Python 3.11, PyTorch, and Roboflow's open-source `inference` server (or `rfdetr` + ONNX Runtime GPU). Download the existing `picklevision-pro/2` RF-DETR weights; Roboflow lets every plan, Free included, download RF-DETR weights. Add a standard COCO person model with an Apache or MIT licence (RF-DETR or RTMDet, not Ultralytics YOLO).
-5. **Build the laptop worker** (`/detect`, `/health`, key check, batching of 16 to 32 frames) and install `cloudflared` as a service so it starts with Windows.
+4. **Laptop setup (Windows 11, `C:\Users\marti`):** NVIDIA Game Ready/Studio driver, Python 3.11 (native Windows, venv in `C:\Users\marti\picklevision-gpu`), PyTorch CUDA 12.x wheels, `onnxruntime-gpu`. Use WSL2 + Ubuntu only if a library (e.g. mmcv) won't build natively. Power plan: plugged in, sleep off while the worker runs. Install the worker as a Windows service (NSSM) and `cloudflared service install` so both start at boot. Then and Roboflow's open-source `inference` server (or `rfdetr` + ONNX Runtime GPU). Download the existing `picklevision-pro/2` RF-DETR weights; Roboflow lets every plan, Free included, download RF-DETR weights. Add a standard COCO person model with an Apache or MIT licence (RF-DETR or RTMDet, not Ultralytics YOLO).
+5. **Build the laptop worker** (`/detect`, `/health`, key check, batching of 16 to 32 frames) (already covered in step 4).
 6. **Railway change, behind a flag:** add `LOCAL_GPU_URL`, `LOCAL_GPU_KEY` and `LOCAL_GPU_MODE=off|shadow|on`. With no variables set, behaviour is identical to today.
 7. **Shadow mode (1 to 2 weeks):** users still get Roboflow results. Railway also sends the same frames to the laptop and logs the differences. Pass mark: results the same as Roboflow within a small tolerance on the golden set and on live traffic.
 8. **Switch on:** `LOCAL_GPU_MODE=on`, with Roboflow fallback still wired. Watch the fallback rate and job times for a week. Rollback means setting it back to `off`.
@@ -81,7 +81,7 @@ Browser → Railway (unchanged URLs + JSON)
 
 ## 7. Needed from Martin
 1. Where the Railway backend code lives (repo or folder), so it can go into GitHub.
-2. Your laptop's operating system (Windows 11?), and whether it can stay plugged in and awake while matches are being analysed.
+2. Whether it can stay plugged in and awake while matches are being analysed.
 3. The Roboflow connector sign-in has expired; reconnect it if you want me to check the model and export its weights.
 
 ## Sources
