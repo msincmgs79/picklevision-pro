@@ -50,7 +50,8 @@ RUN python /tmp/patches/player_slots_track.py main.py \
  && python /tmp/patches/rating_anchor.py main.py \
  && python /tmp/patches/sync_handlers.py main.py \
  && python /tmp/patches/download_cache.py main.py \
- && python /tmp/patches/parallel_download.py main.py
+ && python /tmp/patches/parallel_download.py main.py \
+ && python /tmp/patches/at_kitchen_line.py main.py
 
 # Pre-download the stock person model so first request isn't slow / offline-safe.
 RUN python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')" && test -f /app/yolo11n.pt
