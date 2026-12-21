@@ -1,0 +1,156 @@
+// Match Vision: AI broadcast-style playback for uploaded matches.
+// The GPU worker (vision-worker/ in this repo) renders an overlay video and a
+// timeline JSON; both are stored next to the match video under the owner's
+// folder. This file holds the shared types and the maths the panels use.
+
+export interface VisionPlayer {
+  id: string; // A1, A2, B1, B2
+  team: "A" | "B";
+  slot: string; // near-left | near-right | far-left | far-right (at the start)
+  name: string;
+  photo?: string | null;
+}
+export interface VisionRally {
+  n: number;
+  start: number;
+  end: number;
+  shots: number;
+}
+export interface VisionHit {
+  t: number;
+  p: string;
+  type: string | null;
+  rally?: number | null;
+}
+export interface VisionSeries {
+  x: (number | null)[];
+  y: (number | null)[];
+  v: number[]; // km/h
+  d: number[]; // metres, cumulative
+  kitchen: number[]; // seconds at the kitchen line during rallies, cumulative
+}
+export interface VisionTimeline {
+  version: number;
+  estimated: boolean;
+  video: { fps: number; width: number; height: number; duration: number };
+  players: VisionPlayer[];
+  rallies: VisionRally[];
+  hits: VisionHit[];
+  bounces: { t: number; x: number; y: number }[];
+  shotTypes: string[];
+  seriesHz: number;
+  series: Record<string, VisionSeries>;
+  intensity: Partial<Record<"A" | "B", number[]>>;
+  meta: { worker: string; segModel: string; ballModel: string; seconds?: number; generatedAt?: string };
+}
+
+export interface VisionJob {
+  jobId: string;
+  matchId: string;
+  status: "queued" | "running" | "rendered" | "uploading" | "done" | "error";
+  stage?: string | null;
+  progress?: number | null;
+  error?: string | null;
+  uploadError?: string | null;
+  needsUpload?: boolean;
+  queuePosition?: number;
+}
+
+// Worker base URL. Defaults to the analysis service's address + /vision (the
+// laptop tunnel publishes the worker there); NEXT_PUBLIC_VISION_URL overrides it
+// once the worker moves to its own cloud host.
+export function visionBase(): string | null {
+  const own = (process.env.NEXT_PUBLIC_VISION_URL || "").trim().replace(/\/+$/, "");
+  if (own) return own;
+  const b = (process.env.NEXT_PUBLIC_RAILWAY_INFERENCE_URL || "").trim().replace(/\/+$/, "").replace(/\/infer$/, "");
+  return b ? `${b}/vision` : null;
+}
+
+// Where the outputs live: next to the match video, in the owner's folder.
+export function visionKeys(videoPath: string, matchId: string) {
+  const owner = videoPath.split("/")[0];
+  const dir = `${owner}/vision/${matchId}`;
+  return { overlay: `${dir}/overlay.mp4`, timeline: `${dir}/timeline.json` };
+}
+
+export const STAGE_LABEL: Record<string, string> = {
+  queued: "Waiting for the AI server",
+  download: "Fetching your video",
+  analyse: "Finding players and the ball",
+  events: "Working out rallies, shots and stats",
+  render: "Drawing the AI video",
+  upload: "Saving to your match",
+  done: "Ready",
+};
+
+export const TEAM_COLOR = { A: "#a3e635", B: "#818cf8" } as const;
+
+// ----- panel maths -----
+
+export function idxAt(tl: VisionTimeline, t: number): number {
+  const n = tl.series[tl.players[0]?.id]?.v.length ?? 0;
+  return Math.max(0, Math.min(n - 1, Math.floor(t * tl.seriesHz)));
+}
+
+export function rallyAt(tl: VisionTimeline, t: number): { inPlay: boolean; rally: VisionRally | null; next: VisionRally | null } {
+  let last: VisionRally | null = null;
+  for (const r of tl.rallies) {
+    if (t >= r.start && t <= r.end) return { inPlay: true, rally: r, next: null };
+    if (r.end < t) last = r;
+    else return { inPlay: false, rally: last, next: r };
+  }
+  return { inPlay: false, rally: last, next: null };
+}
+
+export interface Derived {
+  // per player, cumulative arrays aligned to the series index
+  topSpeed: Record<string, number[]>;
+  hitTimes: Record<string, number[]>; // sorted
+  hitTypes: Record<string, { t: number; type: string }[]>;
+  rallySecs: number[]; // cumulative rally seconds per series index
+}
+
+export function derive(tl: VisionTimeline): Derived {
+  const topSpeed: Record<string, number[]> = {};
+  const hitTimes: Record<string, number[]> = {};
+  const hitTypes: Record<string, { t: number; type: string }[]> = {};
+  for (const p of tl.players) {
+    const v = tl.series[p.id]?.v || [];
+    let m = 0;
+    topSpeed[p.id] = v.map((x) => (m = Math.max(m, x || 0)));
+    hitTimes[p.id] = [];
+    hitTypes[p.id] = [];
+  }
+  for (const h of tl.hits) {
+    if (!hitTimes[h.p]) continue;
+    hitTimes[h.p].push(h.t);
+    if (h.type) hitTypes[h.p].push({ t: h.t, type: h.type });
+  }
+  const n = tl.series[tl.players[0]?.id]?.v.length ?? 0;
+  const rallySecs: number[] = new Array(n).fill(0);
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / tl.seriesHz;
+    if (tl.rallies.some((r) => t >= r.start && t <= r.end)) acc += 1 / tl.seriesHz;
+    rallySecs[i] = acc;
+  }
+  return { topSpeed, hitTimes, hitTypes, rallySecs };
+}
+
+export function countUpTo(sorted: number[], t: number): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function fmtClock(s: number): string {
+  if (!isFinite(s) || s < 0) s = 0;
+  const m = Math.floor(s / 60);
+  const sec = s - m * 60;
+  return `${String(m).padStart(2, "0")}:${sec.toFixed(1).padStart(4, "0")}`;
+}
