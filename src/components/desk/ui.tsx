@@ -298,8 +298,18 @@ export function CourtTile({ courtId, onOpen }: { courtId: string; onOpen: (m: De
 }
 
 /** Call-to-court picker for a ready match. */
+/** Sends a phone alert to the players concerned (live mode only). */
+export function usePlayerAlert() {
+  const { live, clubId } = useDesk();
+  return (payload: { kind: "called"; matchId: string; courtId: string } | { kind: "approved"; eventId: string; userIds: string[] }) => {
+    if (!live || !clubId) return;
+    fetch("/api/compete/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clubId, ...payload }) }).catch(() => {});
+  };
+}
+
 export function CallButton({ match, small }: { match: DeskMatch; small?: boolean }) {
   const { state, act } = useDesk();
+  const alertPlayers = usePlayerAlert();
   const ev = state.events.find((e) => e.id === match.eventId);
   const [open, setOpen] = useState(false);
   const busy = new Set(state.matches.filter((m) => m.courtId && ["live", "warmup", "called"].includes(m.status)).map((m) => m.courtId!));
@@ -310,6 +320,7 @@ export function CallButton({ match, small }: { match: DeskMatch; small?: boolean
   const call = (courtId: string) => {
     const c = state.courts.find((x) => x.id === courtId);
     act("Called to court", callToCourt(match.id, courtId), { detail: `${label} → ${c?.name}. Players notified, TVs updated.` });
+    alertPlayers({ kind: "called", matchId: match.id, courtId });
     setOpen(false);
   };
   return (

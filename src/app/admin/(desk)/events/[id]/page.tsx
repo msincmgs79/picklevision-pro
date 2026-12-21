@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useDesk } from "../../../../../lib/competition/desk/store";
-import { deleteEvent, saveEvent, setEntryCode, setEventStatus } from "../../../../../lib/competition/desk/actions";
+import { deleteEvent, saveEvent, setEntryCode, setEventStatus, setPayOnline } from "../../../../../lib/competition/desk/actions";
 import { showCode } from "../../../../../lib/competition/desk/engine";
 import EventForm from "../../../../../components/desk/EventForm";
 import { Modal, QR, Section } from "../../../../../components/desk/ui";
@@ -24,7 +24,7 @@ export default function Setup({ params }: { params: { id: string } }) {
   useEffect(() => setDraft(ev), [ev.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const strip = ({ entryCode, entryCodeOn, ...rest }: DeskEvent) => rest; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const strip = ({ entryCode, entryCodeOn, payOnline, ...rest }: DeskEvent) => rest; // eslint-disable-line @typescript-eslint/no-unused-vars
     if (JSON.stringify(strip(draft)) === JSON.stringify(strip(ev))) return;
     const t = setTimeout(() => act("Saved event settings", saveEvent(draft), { quiet: true }), 600);
     return () => clearTimeout(t);
@@ -71,6 +71,26 @@ export default function Setup({ params }: { params: { id: string } }) {
           {ev.entryCodeOn ? "Close entries" : "Open entries with a code"}
         </button>
       </div>
+
+      {ev.entryCodeOn && (
+        <label className="card dk-payonline" style={{ display: "flex", gap: 12, alignItems: "flex-start", marginTop: 10, cursor: ev.fee > 0 ? "pointer" : "default" }}>
+          <input
+            type="checkbox"
+            checked={!!ev.payOnline && ev.fee > 0}
+            disabled={!(ev.fee > 0)}
+            onChange={(e) => act(e.target.checked ? "Online payment on" : "Online payment off", setPayOnline(ev.id, e.target.checked), { detail: ev.name })}
+            style={{ width: 20, height: 20, marginTop: 2 }}
+          />
+          <span>
+            <b>Players pay online when they enter</b>
+            <span className="muted" style={{ display: "block", fontSize: 13, marginTop: 2 }}>
+              {ev.fee > 0
+                ? `They pay ฿${ev.fee.toLocaleString()} per player by card or PromptPay. Paid entries are marked paid for you. Refunds are done in Stripe.`
+                : "Set an entry fee above to switch this on."}
+            </span>
+          </span>
+        </label>
+      )}
 
       <Section title="Event status" />
       <div className="card" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>

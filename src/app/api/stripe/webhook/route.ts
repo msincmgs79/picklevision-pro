@@ -31,8 +31,16 @@ export async function POST(req: Request) {
   try {
     switch (event.type) {
       // One-time credit-pack purchases are fulfilled here.
+      // Competition entry fees. Card payments arrive as completed+paid;
+      // PromptPay and other delayed methods arrive as async_payment_succeeded.
+      case "checkout.session.async_payment_succeeded": {
+        const s = event.data.object as Stripe.Checkout.Session;
+        if (s.metadata?.kind === "entry_fee") await markEntryPaid(admin, s);
+        break;
+      }
       case "checkout.session.completed": {
         const s = event.data.object as Stripe.Checkout.Session;
+        if (s.metadata?.kind === "entry_fee" && s.payment_status === "paid") await markEntryPaid(admin, s);
         const userId = s.metadata?.user_id || s.client_reference_id || "";
         if (s.mode === "payment" && s.metadata?.kind === "credits" && userId) {
           const credits = Number(s.metadata.credits || 0);
@@ -110,4 +118,15 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ received: true });
+}
+
+async function markEntryPaid(admin: ReturnType<typeof supabaseAdmin>, s: Stripe.Checkout.Session) {
+  const m = s.metadata || {};
+  if (!m.club_id || !m.target_id) return;
+  await admin.rpc("mark_entry_paid", {
+    p_club: m.club_id,
+    p_kind: m.target === "request" ? "request" : "entry",
+    p_id: m.target_id,
+    p_amount: Math.round((s.amount_total ?? 0) / 100),
+  });
 }
