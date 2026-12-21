@@ -90,3 +90,18 @@ There is no automatic fallback once Railway is deleted, so when the laptop is do
 - Cloudflare Tunnel: https://developers.cloudflare.com/tunnel/get-started/
 - Roboflow weight downloads: https://docs.roboflow.com/deploy/download-roboflow-model-weights
 - RF-DETR licences: https://roboflow.com/model-licenses/rf-detr
+
+## Test results on the laptop (21 Dec 2026, no Railway)
+Laptop server `https://mgs-book4-ultra.tailfe20fb.ts.net`, called from the live app's page the same way the app does. Compared against the results Railway saved in Supabase.
+
+| Match | Endpoint | Saved (Railway) | Laptop (RTX 4070) | Time on laptop |
+|---|---|---|---|---|
+| Club doubles (28,775 frames) | `/infer` | 242 detections, 24 trajectories | **242, 24** (identical) | 24 s |
+| Club doubles | `/players` | near 327 samples ~21% net, far 88 ~41% | near 317 / 21%, far 93 / 42% | 28 s |
+| Club 46 (long match) | `/players` | near 962 ~2% net, far 940 ~19% | near **962** / 2%, far 935 / 19% | 195 s |
+| Test video 02 (35,611 frames) | `/infer` | 516 / 14 (saved June 2026, before the v1 model existed) | 282 / 28 (v1 model) | ~26 s on the server |
+| Test video 02 | `/track` full | not saved | 436 points, 78 trajectories, `detector: local` | 27 s |
+
+- Results match Railway's wherever the saved result came from the same model. Test video 02 differs only because its saved result predates the v1 model (17 Sep 2026).
+- Club 46 `/players` took 195 s: fine through Tailscale Funnel, but over Cloudflare's 125 s limit, so job-and-poll is still needed before any move to Cloudflare Tunnel.
+- **Chrome on the laptop itself** asks "access devices on your local network" the first time the app calls the server (the laptop is on the tailnet, so the address resolves to a private IP). Allowed once on 21 Dec. Other users' devices don't see this.
