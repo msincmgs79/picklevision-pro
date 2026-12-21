@@ -4,6 +4,7 @@ import DrawBoard from "../../../components/competition/tv/DrawBoard";
 import ScheduleBoard from "../../../components/competition/tv/ScheduleBoard";
 import ResultsBoard from "../../../components/competition/tv/ResultsBoard";
 import { getEvent, getMatches } from "../../../lib/competition/data";
+import { loadCompetition } from "../../../lib/competition/load";
 
 export const metadata = { title: "Venue TV" };
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ type Screen = (typeof ALL)[number];
 
 // Rotating TV mode: /tv/show?start=draws&d=md35&every=15&screens=live,draws
 // Only display screens rotate — never referee, organiser or account pages.
-export default function TvShow({
+export default async function TvShow({
   searchParams,
 }: {
   searchParams: { start?: string; d?: string; every?: string; screens?: string; from?: string };
@@ -23,6 +24,7 @@ export default function TvShow({
   const seconds = Math.min(Math.max(Number(searchParams.every) || 15, 5), 120);
   const exitHref = searchParams.from?.startsWith("/compete") ? searchParams.from : "/compete";
 
+  await loadCompetition();
   const event = getEvent();
   const divisions = event.divisions.filter((d) => getMatches().some((m) => m.divisionId === d.id));
 

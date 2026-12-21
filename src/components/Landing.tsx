@@ -87,6 +87,9 @@ export default function Landing() {
           </span>
         </Link>
         <nav style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <Link href="/compete" className="muted" style={{ fontSize: 14, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <span className="cp-live-dot" aria-hidden="true" /> Live scores
+          </Link>
           <a href="#features" className="muted" style={{ fontSize: 14, textDecoration: "none" }}>Features</a>
           <a href="#faq" className="muted" style={{ fontSize: 14, textDecoration: "none" }}>FAQ</a>
           <Link href="/login" className="btn btn-sm">Sign in</Link>
@@ -107,6 +110,11 @@ export default function Landing() {
           <Link href="/login" className="btn btn-primary" style={{ fontSize: 15, padding: "12px 22px" }}>Get started free →</Link>
           <Link href="/analysis" className="btn" style={{ fontSize: 15, padding: "12px 22px" }}>See a live demo</Link>
         </div>
+        <p style={{ marginTop: 14 }}>
+          <Link href="/compete" style={{ color: "var(--primary)", fontWeight: 700, fontSize: 14.5 }}>
+            Live scores and tournaments → no sign-in needed
+          </Link>
+        </p>
         <p className="dim" style={{ fontSize: 13, marginTop: 16 }}>
           Free to start · Works on iPhone, Android &amp; desktop · Your videos stay private
         </p>
@@ -172,6 +180,8 @@ export default function Landing() {
         <div style={{ display: "flex", gap: 16 }}>
           <Link href="/login" className="dim" style={{ fontSize: 13, textDecoration: "none" }}>Sign in</Link>
           <Link href="/analysis" className="dim" style={{ fontSize: 13, textDecoration: "none" }}>Demo</Link>
+          <Link href="/compete" className="dim" style={{ fontSize: 13, textDecoration: "none" }}>Live scores</Link>
+          <Link href="/admin/login" className="dim" style={{ fontSize: 13, textDecoration: "none" }}>Tournament staff</Link>
           <a href="#faq" className="dim" style={{ fontSize: 13, textDecoration: "none" }}>FAQ</a>
         </div>
       </footer>

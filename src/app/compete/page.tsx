@@ -11,31 +11,38 @@ import {
   timeOf,
   getCourt,
 } from "../../lib/competition/data";
+import { loadCompetition } from "../../lib/competition/load";
 
-export default function CompeteHome() {
+export default async function CompeteHome() {
+  await loadCompetition();
   const club = getClub();
   const event = getEvent();
   const live = liveMatches();
   const me = getMe();
-  const mine = nextMatchFor(me.id);
+  const mine: ReturnType<typeof nextMatchFor> = me ? nextMatchFor(me.id) : { live: undefined, next: undefined };
 
   return (
     <div>
       <section className="cp-hero">
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span className="cp-pill live">
-            <LiveDot /> Live now
-          </span>
+          {live.length > 0 ? (
+            <span className="cp-pill live">
+              <LiveDot /> Live now
+            </span>
+          ) : (
+            <span className="cp-pill">{event.dayLabel || "Competition"}</span>
+          )}
           <span className="cp-mono">
             {live.length} of {club.courtCount} courts
           </span>
         </div>
         <h1>{event.name}</h1>
-        <p className="muted">{event.dayLabel} · watch every court live, with the score on screen.</p>
+        <p className="muted">{live.length ? "Watch every court live, with the score on screen." : "Draws, order of play and live scores appear here as the event runs."}</p>
         <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
           <Link href="/compete/live" className="btn btn-primary">Watch live courts</Link>
           <Link href="/compete/draws" className="btn">Draws</Link>
           <Link href="/compete/schedule" className="btn">Order of play</Link>
+          <Link href="/compete/join" className="btn">Enter with a code</Link>
         </div>
       </section>
 
@@ -60,13 +67,15 @@ export default function CompeteHome() {
         </>
       )}
 
-      <SectionHead title="On court now" href="/compete/live" />
+      {live.length > 0 && <SectionHead title="On court now" href="/compete/live" />}
       <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
         {live.map((m) => (
           <CourtCard key={m.id} m={m} />
         ))}
       </div>
 
+      {getSessions().length > 0 && (
+        <>
       <SectionHead title={`This week at ${club.shortName.replace(" Pickleball", "")}`} />
       <div className="cp-list">
         {getSessions().map((s) => (
@@ -77,20 +86,27 @@ export default function CompeteHome() {
           </div>
         ))}
       </div>
+        </>
+      )}
 
-      <SectionHead title="For referees, organisers and venues" />
+      <SectionHead title="For players, referees, organisers and venues" />
       <div className="cp-quick">
+        <Link href="/compete/join">
+          <span className="cp-quick-icon">✚</span>
+          <span className="cp-quick-title">Enter a competition</span>
+          <span className="cp-quick-sub">Type the entry code from the club</span>
+        </Link>
         <Link href="/compete/score">
           <span className="cp-quick-icon">◉</span>
           <span className="cp-quick-title">Score a match</span>
-          <span className="cp-quick-sub">Enter the court code from the TD</span>
+          <span className="cp-quick-sub">Enter the code from the desk</span>
         </Link>
-        <Link href="/compete/club">
+        <Link href="/admin">
           <span className="cp-quick-icon">▦</span>
-          <span className="cp-quick-title">Run the event</span>
-          <span className="cp-quick-sub">Courts, queue, draws, check-in</span>
+          <span className="cp-quick-title">Director Desk</span>
+          <span className="cp-quick-sub">Staff sign-in: events, players, courts</span>
         </Link>
-        <Link href="/compete/club/screens">
+        <Link href="/admin/screens">
           <span className="cp-quick-icon">▭</span>
           <span className="cp-quick-title">Venue TVs &amp; stream</span>
           <span className="cp-quick-sub">Court boards and score overlays</span>

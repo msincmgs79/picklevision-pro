@@ -7,8 +7,9 @@ import MobileTopBar from "./MobileTopBar";
 
 // Screens that must fill the whole display with no app chrome: the referee
 // scorer (one-handed, courtside), venue TVs (kiosk) and the stream overlay
-// (transparent OBS browser source).
-const FULLSCREEN = ["/score/", "/tv", "/overlay"];
+// (transparent OBS browser source). The Director Desk (/admin) brings its own
+// staff menu instead of the player sidebar.
+const FULLSCREEN = ["/score/", "/tv", "/overlay", "/admin"];
 
 export default function AppChrome({ loggedIn, children }: { loggedIn: boolean; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";

@@ -4,6 +4,11 @@ import CompeteNav from "../../components/competition/CompeteNav";
 import StreamButton from "../../components/competition/StreamButton";
 import { Suspense } from "react";
 import { getClub, liveMatches } from "../../lib/competition/data";
+import { loadCompetition } from "../../lib/competition/load";
+import LiveRefresh from "../../components/competition/LiveRefresh";
+import ClaimProfile from "../../components/competition/ClaimProfile";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Competition",
@@ -12,7 +17,8 @@ export const metadata: Metadata = {
 
 // Every Competition page shares this header + section tabs. It works signed
 // out too, so fans can follow live scores from a QR code without an account.
-export default function CompeteLayout({ children }: { children: React.ReactNode }) {
+export default async function CompeteLayout({ children }: { children: React.ReactNode }) {
+  const data = await loadCompetition();
   const club = getClub();
   return (
     <div>
@@ -30,6 +36,8 @@ export default function CompeteLayout({ children }: { children: React.ReactNode 
       </div>
       <CompeteNav liveCount={liveMatches().length} />
       {children}
+      <LiveRefresh clubId={data.clubId} />
+      <ClaimProfile live={data.live} />
     </div>
   );
 }

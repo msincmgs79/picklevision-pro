@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "../lib/supabase/client";
 import { isSupabaseConfigured } from "../lib/supabase/config";
-import { liveMatches } from "../lib/competition/data";
+import { useLiveCount } from "./competition/useLiveCount";
 
 export const links = [
   { section: "Overview" },
@@ -109,6 +109,7 @@ export default function Sidebar() {
 
 /** The main navigation list, shared by the desktop sidebar and the mobile menu. */
 export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const liveCount = useLiveCount();
   const pathname = usePathname();
   return (
     <>
@@ -129,7 +130,7 @@ export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           >
             <span className="nav-icon">{l.icon}</span>
             {l.label}
-            {"live" in l && l.live && liveMatches().length > 0 && (
+            {"live" in l && l.live && liveCount > 0 && (
               <span className="cp-pill live" style={{ marginLeft: "auto", padding: "1px 7px", fontSize: 10.5 }}>
                 LIVE
               </span>

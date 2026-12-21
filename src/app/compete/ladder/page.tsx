@@ -1,10 +1,19 @@
 import Link from "next/link";
 import { PageIntro, SampleDataNote } from "../../../components/competition/ui";
 import { getLadderPools, getMe, getPlayer } from "../../../lib/competition/data";
+import { loadCompetition } from "../../../lib/competition/load";
 
-export default function Ladder() {
+export default async function Ladder() {
+  await loadCompetition();
   const pools = getLadderPools();
   const me = getMe();
+  if (!pools.length)
+    return (
+      <div className="card" style={{ textAlign: "center", padding: 36 }}>
+        <div className="section-title">No ladder results yet</div>
+        <p className="muted" style={{ marginTop: 6 }}>Ladder nights appear here once the club runs one.</p>
+      </div>
+    );
   return (
     <div>
       <PageIntro
@@ -30,11 +39,11 @@ export default function Ladder() {
                 {pool.rows.map((r, i) => {
                   const pl = getPlayer(r.playerId)!;
                   return (
-                    <tr key={r.playerId} style={r.playerId === me.id ? { background: "rgba(163,230,53,0.07)" } : undefined}>
+                    <tr key={r.playerId} style={r.playerId === me?.id ? { background: "rgba(163,230,53,0.07)" } : undefined}>
                       <td className="muted">{i + 1}</td>
                       <td>
                         <Link href={`/compete/players/${pl.id}`} style={{ fontWeight: 600 }}>{pl.name}</Link>
-                        {r.playerId === me.id && <span className="cp-pill good" style={{ marginLeft: 8 }}>You</span>}
+                        {r.playerId === me?.id && <span className="cp-pill good" style={{ marginLeft: 8 }}>You</span>}
                       </td>
                       <td style={{ textAlign: "right", fontWeight: 700 }}>{r.wins}</td>
                       <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }} className={r.diff >= 0 ? "" : "muted"}>
