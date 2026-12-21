@@ -23,7 +23,7 @@ export default async function Join({ searchParams }: { searchParams: { code?: st
   return (
     <div style={{ maxWidth: 620 }}>
       <PageIntro eyebrow="Enter a competition" title="Enter with a code" sub="Got a code from the club? Type it here. An event code lets you enter yourself. A personal code links your PickleVision account to your club player record." />
-      <JoinForm live={data.live} signedIn={signedIn} defaultName={name} initialCode={searchParams.code ?? ""} />
+      <JoinForm live={!!data.backend} signedIn={signedIn} defaultName={name} initialCode={searchParams.code ?? ""} />
     </div>
   );
 }

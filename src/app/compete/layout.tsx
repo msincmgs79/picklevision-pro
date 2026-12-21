@@ -37,7 +37,7 @@ export default async function CompeteLayout({ children }: { children: React.Reac
       <CompeteNav liveCount={liveMatches().length} />
       {children}
       <LiveRefresh clubId={data.clubId} />
-      <ClaimProfile live={data.live} />
+      <ClaimProfile live={!!data.backend} />
     </div>
   );
 }

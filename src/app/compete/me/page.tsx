@@ -13,7 +13,7 @@ export default async function MyEvents() {
   if (!me)
     return (
       <>
-      <PendingEntries live={data.live} />
+      <PendingEntries live={!!data.backend} />
       <div className="card" style={{ textAlign: "center", padding: 36 }}>
         <div className="section-title">Your matches show here</div>
         <p className="muted" style={{ marginTop: 6 }}>
@@ -28,7 +28,7 @@ export default async function MyEvents() {
     );
   return (
     <>
-      <PendingEntries live={data.live} />
+      <PendingEntries live={!!data.backend} />
       <PlayerProfile p={me} isMe />
       <SampleDataNote />
     </>

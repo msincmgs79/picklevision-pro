@@ -1,3 +1,8 @@
+-- DO NOT RUN on the live PickleVision database: it already has a `matches`
+-- table (uploaded videos) that this file would change. Use
+-- director_desk_base.sql + desk_live.sql instead. Kept for a future
+-- separate competition database.
+
 -- Director Desk (staff admin area) — additions to supabase/competition.sql.
 -- NOT YET APPLIED. Run AFTER competition.sql, in the Supabase SQL editor.
 --

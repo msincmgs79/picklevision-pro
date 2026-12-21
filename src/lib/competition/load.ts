@@ -10,7 +10,9 @@ import { publicToDataset, type Dataset, type PublicState } from "./publicState";
 
 export const CLUB_SLUG = process.env.NEXT_PUBLIC_CLUB_SLUG || "88";
 
-export const loadCompetition = cache(async (): Promise<Dataset & { clubId?: string }> => {
+// `backend` = the Director Desk tables exist, so entry codes, account links
+// and referee codes work for real, even while the pages still show sample data.
+export const loadCompetition = cache(async (): Promise<Dataset & { clubId?: string; backend?: boolean }> => {
   // Test switch: renders the public pages from the Desk's sample data through
   // the same conversion live data takes (COMPETITION_DATA=desk-sample).
   if (process.env.COMPETITION_DATA === "desk-sample") {
@@ -29,9 +31,11 @@ export const loadCompetition = cache(async (): Promise<Dataset & { clubId?: stri
     const { data: club, error } = await supabase.from("clubs").select("id, slug").eq("slug", CLUB_SLUG).maybeSingle();
     if (error || !club) throw new Error("no club");
     const { data: row } = await supabase.from("public_state").select("state").eq("club_id", club.id).maybeSingle();
-    if (!row?.state) {
+    // Keep the sample data on the public pages until the club publishes its
+    // first real event (drafts and test events stay private).
+    if (!row?.state || !((row.state as PublicState).events?.length > 0)) {
       setDataset(sampleDataset);
-      return { ...sampleDataset, clubId: club.id };
+      return { ...sampleDataset, clubId: club.id, backend: true };
     }
     let userId: string | undefined;
     try {
@@ -42,7 +46,7 @@ export const loadCompetition = cache(async (): Promise<Dataset & { clubId?: stri
     }
     const d = publicToDataset(row.state as PublicState, club.slug, club.id, userId);
     setDataset(d);
-    return { ...d, clubId: club.id };
+    return { ...d, clubId: club.id, backend: true };
   } catch {
     setDataset(sampleDataset);
     return sampleDataset;
