@@ -105,3 +105,12 @@ Laptop server `https://mgs-book4-ultra.tailfe20fb.ts.net`, called from the live 
 - Results match Railway's wherever the saved result came from the same model. Test video 02 differs only because its saved result predates the v1 model (17 Sep 2026).
 - Club 46 `/players` took 195 s: fine through Tailscale Funnel, but over Cloudflare's 125 s limit, so job-and-poll is still needed before any move to Cloudflare Tunnel.
 - **Chrome on the laptop itself** asks "access devices on your local network" the first time the app calls the server (the laptop is on the tailnet, so the address resolves to a private IP). Allowed once on 21 Dec. Other users' devices don't see this.
+
+## Switch done (21 Dec 2026)
+
+- Vercel project `picklevision-clean`: `RAILWAY_INFERENCE_URL` and `NEXT_PUBLIC_RAILWAY_INFERENCE_URL` now point to the laptop (`https://mgs-book4-ultra.tailfe20fb.ts.net`) for Production and Preview. The public one is now a Config variable (Vercel won't let a `NEXT_PUBLIC_` variable be a Secret).
+- Production was redeployed from the current `main` without the build cache, so the new address is built into the browser code.
+- Checked on the live site: the match page code contains the laptop address and no `railway.app` address, and the laptop's `/health` answers from the browser.
+- No app code changed. The variable names still say RAILWAY; renaming them would need a code change, so it was left alone.
+- The live app now needs the laptop on, Docker Desktop running and Tailscale signed in.
+- Rollback: set both variables back to the old address and redeploy (Martin has ruled out using Railway, so this is only for the record).
