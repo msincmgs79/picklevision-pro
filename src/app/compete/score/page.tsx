@@ -13,7 +13,7 @@ export default async function RefereeEntry() {
   return (
     <div style={{ maxWidth: 560 }}>
       <PageIntro eyebrow="Referee" title="Score a match" sub="Big buttons, works offline, every tap updates TVs, the stream and fans' phones." />
-      <RefereeCodeForm live={data.live} />
+      <RefereeCodeForm live={!!data.backend} />
 
       {!data.live && courts.length > 0 && (
         <>
