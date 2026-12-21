@@ -16,8 +16,13 @@ if (-not (Test-Path $src)) {
 }
 
 Set-Location "$src\vision-worker"
-if (Test-Path $model) { "BALL_MODEL_FILE=$model" | Set-Content -Encoding ascii .env }
-else { Write-Host "Ball model not found at $model - Match Vision will run without ball features." -ForegroundColor Yellow; New-Item -ItemType File -Force "$src\no-ball.pt" | Out-Null; "BALL_MODEL_FILE=$src\no-ball.pt" | Set-Content -Encoding ascii .env }
+# Keep SUPABASE_URL / SUPABASE_ANON_KEY from an earlier install (the worker refuses jobs without them).
+$keep = @()
+if (Test-Path .env) { $keep = Get-Content .env | Where-Object { $_ -match '^SUPABASE_(URL|ANON_KEY)=' } }
+if (-not ($keep -match '^SUPABASE_URL=')) { $keep += "SUPABASE_URL=" + (Read-Host "Supabase project URL (https://<id>.supabase.co)") }
+if (-not ($keep -match '^SUPABASE_ANON_KEY=')) { $keep += "SUPABASE_ANON_KEY=" + (Read-Host "Supabase anon (public) key") }
+if (-not (Test-Path $model)) { Write-Host "Ball model not found at $model - Match Vision will run without ball features." -ForegroundColor Yellow; New-Item -ItemType File -Force "$src\no-ball.pt" | Out-Null; $model = "$src\no-ball.pt" }
+($keep + "BALL_MODEL_FILE=$model") | Set-Content -Encoding ascii .env
 
 docker compose up -d --build
 Write-Host "Waiting for the worker to start..."

@@ -48,6 +48,8 @@ For more than one GPU, swap the in-process queue in `app.py` for a shared queue
 `SEG_MODEL_SIZE` (small), `SEG_THRESHOLD` (0.4), `BALL_IMGSZ` (1280), `BALL_CONF` (0.2),
 `VISION_UNLOAD_IDLE_S` (900, frees GPU memory when idle), `ALLOWED_MEDIA_HOSTS`.
 
+
+
 ## Local test without a GPU
 `SEG_BACKEND=hog VISION_DEVICE=cpu python -m mv.run clip.mp4 --corners "[[x,y],...]"` runs
 the whole pipeline with a crude OpenCV person detector (test only).

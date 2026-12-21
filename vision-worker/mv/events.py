@@ -91,13 +91,24 @@ def detect_events(ball, fps, W, players_at, court):
     return events
 
 
-def rallies_from_hits(hits, fps, n_frames, max_gap_s=3.5, min_hits=2):
+def rallies_from_hits(hits, fps, n_frames, team_of=None, max_gap_s=2.8, min_hits=2):
+    """Group hits into rallies.
+
+    In pickleball the ball must cross the net between hits, so two hits in a row
+    by the same team can't both be real: before a serve that is the server
+    bouncing the ball (keep only the last one, the serve); inside a rally it is a
+    detection error (keep the later one).
+    """
+    team_of = team_of or {}
     rallies, cur = [], []
     for h in hits:
         if cur and (h["k"] - cur[-1]["k"]) / fps > max_gap_s:
             if len(cur) >= min_hits:
                 rallies.append(cur)
             cur = []
+        if cur and team_of.get(h["player"]) is not None and team_of.get(h["player"]) == team_of.get(cur[-1]["player"]):
+            cur[-1] = h
+            continue
         cur.append(h)
     if len(cur) >= min_hits:
         rallies.append(cur)
@@ -145,7 +156,7 @@ def classify_shots(hits, ball, fps, court, H):
         elif apex < far_base_y - 0.12 * H and dnet > NVZ:
             t = "Lob"
         elif dnet <= KITCHEN_BAND_FT:
-            t = "Dink" if sp < 0.8 * med else "Volley"
+            t = "Dink" if sp < 1.0 * med else "Volley"
         else:
             t = "Drive" if sp >= 1.1 * med else "Drop"
         h["type"] = t

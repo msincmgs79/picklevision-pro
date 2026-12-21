@@ -7,6 +7,7 @@ services:
     image: picklevision-vision-gpu
     container_name: picklevision-vision
     restart: always
+    env_file: .env   # SUPABASE_URL, SUPABASE_ANON_KEY (public anon key: checks app sign-ins), BALL_MODEL_FILE
     environment:
       VISION_DEVICE: cuda
       SEG_MODEL_SIZE: "${SEG_MODEL_SIZE:-small}"

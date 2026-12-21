@@ -23,7 +23,7 @@ import uuid
 from urllib.parse import urlparse
 
 import requests
-from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException
+from fastapi import APIRouter, BackgroundTasks, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -36,6 +36,12 @@ log = logging.getLogger("mv.app")
 DATA = os.getenv("VISION_DATA_DIR", "/data/jobs")
 ALLOWED_HOSTS = [h.strip() for h in os.getenv(
     "ALLOWED_MEDIA_HOSTS", "*.r2.cloudflarestorage.com,*.supabase.co,*.r2.dev").split(",") if h.strip()]
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+REQUIRE_AUTH = os.getenv("VISION_REQUIRE_AUTH", "1") != "0"
+if SUPABASE_URL:
+    ALLOWED_HOSTS.append(urlparse(SUPABASE_URL).hostname or "")
+_tok_cache: dict[str, tuple[str, float]] = {}
 KEEP_S = int(os.getenv("VISION_KEEP_SECONDS", str(3 * 86400)))
 ACTIVE = {"queued", "running", "rendered", "uploading"}
 
@@ -53,6 +59,41 @@ def _host_ok(url: str) -> bool:
     if u.scheme != "https":
         return False
     return any(fnmatch.fnmatch(u.hostname or "", pat) for pat in ALLOWED_HOSTS)
+
+
+def _user(authorization: str | None) -> str:
+    """Supabase user id for the caller's app login (Bearer access token).
+
+    Every job route needs it: only signed-in PickleVision users can start jobs,
+    and only the match owner can see or save their own job.
+    """
+    if not REQUIRE_AUTH:
+        return "local"
+    if not (SUPABASE_URL and SUPABASE_ANON_KEY):
+        raise HTTPException(503, "Match Vision sign-in isn't configured on the AI server.")
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Sign in to use Match Vision.")
+    tok = authorization.split(" ", 1)[1].strip()
+    hit = _tok_cache.get(tok)
+    if hit and hit[1] > time.time():
+        return hit[0]
+    try:
+        r = requests.get(f"{SUPABASE_URL}/auth/v1/user", headers={"apikey": SUPABASE_ANON_KEY,
+                         "authorization": f"Bearer {tok}"}, timeout=10)
+    except requests.RequestException:
+        raise HTTPException(503, "Couldn't check your sign-in. Try again.")
+    if r.status_code != 200 or not r.json().get("id"):
+        raise HTTPException(401, "Your sign-in has expired. Refresh the page.")
+    uid = r.json()["id"]
+    if len(_tok_cache) > 2000:
+        _tok_cache.clear()
+    _tok_cache[tok] = (uid, time.time() + 300)
+    return uid
+
+
+def _own(job, uid):
+    if REQUIRE_AUTH and job.get("ownerId") != uid:
+        raise HTTPException(404, "Job not found.")
 
 
 def _save(job):
@@ -204,22 +245,26 @@ def health():
     from mv.render import encoder
 
     return {"ok": True, "service": "match-vision", "version": __version__, "gpu": gpu,
+            "auth": "supabase" if (REQUIRE_AUTH and SUPABASE_URL and SUPABASE_ANON_KEY) else ("off" if not REQUIRE_AUTH else "missing"),
             "encoder": encoder()[1], "ballModel": os.path.exists(os.getenv("BALL_MODEL", "/models/best.pt")),
             "queue": _q.qsize()}
 
 
 @router.post("/jobs")
-def create_job(body: JobIn):
+def create_job(body: JobIn, authorization: str | None = Header(default=None)):
+    uid = _user(authorization)
     if not _host_ok(body.videoUrl):
         raise HTTPException(400, "Video URL host is not allowed.")
+    if REQUIRE_AUTH and f"/{uid}/" not in urlparse(body.videoUrl).path:
+        raise HTTPException(403, "You can only run Match Vision on your own videos.")
     if len(body.corners) != 4:
         raise HTTPException(400, "Calibrate the court first: Match Vision needs the 4 court corners.")
     with _lock:
         for j in _jobs.values():
-            if j["matchId"] == body.matchId and j.get("status") in ACTIVE:
+            if j["matchId"] == body.matchId and j.get("status") in ACTIVE and j.get("ownerId") == uid:
                 return _public(j)
     now = time.time()
-    job = {"id": uuid.uuid4().hex[:16], "matchId": body.matchId, "videoUrl": body.videoUrl,
+    job = {"id": uuid.uuid4().hex, "ownerId": uid, "matchId": body.matchId, "videoUrl": body.videoUrl,
            "corners": body.corners, "playerNames": body.playerNames or {}, "status": "queued",
            "stage": "queued", "progress": 0.0, "createdAt": now, "updatedAt": now}
     with _lock:
@@ -230,17 +275,21 @@ def create_job(body: JobIn):
 
 
 @router.get("/jobs")
-def find_jobs(matchId: str):
+def find_jobs(matchId: str, authorization: str | None = Header(default=None)):
+    uid = _user(authorization)
     with _lock:
-        js = sorted((j for j in _jobs.values() if j["matchId"] == matchId), key=lambda j: -j.get("createdAt", 0))
+        js = sorted((j for j in _jobs.values() if j["matchId"] == matchId and (not REQUIRE_AUTH or j.get("ownerId") == uid)),
+                    key=lambda j: -j.get("createdAt", 0))
     return {"jobs": [_public(j) for j in js[:5]]}
 
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: str):
+def get_job(job_id: str, authorization: str | None = Header(default=None)):
+    uid = _user(authorization)
     job = _jobs.get(job_id)
     if not job:
         raise HTTPException(404, "Job not found.")
+    _own(job, uid)
     return _public(job)
 
 
@@ -262,10 +311,15 @@ def _upload(job_id, overlay_url, timeline_url):
 
 
 @router.post("/jobs/{job_id}/upload")
-def upload(job_id: str, body: UploadIn, bg: BackgroundTasks):
+def upload(job_id: str, body: UploadIn, bg: BackgroundTasks, authorization: str | None = Header(default=None)):
+    uid = _user(authorization)
     job = _jobs.get(job_id)
     if not job:
         raise HTTPException(404, "Job not found.")
+    _own(job, uid)
+    want = f"/{uid}/vision/{job['matchId']}/"
+    if REQUIRE_AUTH and not (want in urlparse(body.overlayUrl).path and want in urlparse(body.timelineUrl).path):
+        raise HTTPException(403, "Upload links must point at this match's own folder.")
     if job.get("status") == "uploading":
         return _public(job)
     if job.get("status") != "rendered":

@@ -74,6 +74,13 @@ export default function MatchVision({
   const resume = useRef<{ time: number; play: boolean } | null>(null);
   const corners = match.court_corners || [];
 
+  // The AI server checks the app sign-in on every job call.
+  const auth = useCallback(async (): Promise<Record<string, string>> => {
+    const { data } = await supabase.auth.getSession();
+    const tok = data.session?.access_token;
+    return tok ? { authorization: `Bearer ${tok}` } : {};
+  }, [supabase]);
+
   const loadTimeline = useCallback(async () => {
     const res = await fetch(`/api/vision/${match.id}`, { cache: "no-store" });
     if (!res.ok) return null;
@@ -96,7 +103,7 @@ export default function MatchVision({
       stopPolling();
       let next = 4000;
       try {
-        const res = await fetch(`${base}/jobs/${jobId}`, { cache: "no-store" });
+        const res = await fetch(`${base}/jobs/${jobId}`, { cache: "no-store", headers: await auth() });
         if (res.status === 404) {
           localStorage.removeItem(jobKey(match.id));
           setJob(null);
@@ -119,7 +126,7 @@ export default function MatchVision({
           ]);
           const up = await fetch(`${base}/jobs/${jobId}/upload`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", ...(await auth()) },
             body: JSON.stringify({ overlayUrl: overlayPut, timelineUrl: timelinePut }),
           });
           if (!up.ok) {
@@ -143,7 +150,7 @@ export default function MatchVision({
       }
       pollRef.current = window.setTimeout(() => poll(jobId), next);
     },
-    [base, loadTimeline, match.id, match.video_path, supabase]
+    [auth, base, loadTimeline, match.id, match.video_path, supabase]
   );
 
   // First load: a saved timeline, or a job already running for this match.
@@ -156,7 +163,7 @@ export default function MatchVision({
       if (!data && base) {
         let jobId = localStorage.getItem(jobKey(match.id));
         if (!jobId) {
-          const r = await fetch(`${base}/jobs?matchId=${encodeURIComponent(match.id)}`).catch(() => null);
+          const r = await fetch(`${base}/jobs?matchId=${encodeURIComponent(match.id)}`, { headers: await auth() }).catch(() => null);
           const d = r && r.ok ? await r.json().catch(() => null) : null;
           const active = d?.jobs?.find((j: VisionJob) => ["queued", "running", "rendered", "uploading"].includes(j.status));
           jobId = active?.jobId || null;
@@ -181,7 +188,7 @@ export default function MatchVision({
       const src = await clientReadUrl(supabase, match.video_path, 3600);
       const res = await fetch(`${base}/jobs`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(await auth()) },
         body: JSON.stringify({ matchId: match.id, videoUrl: src, corners, playerNames: match.player_names || {} }),
       });
       const j = await res.json().catch(() => ({}));
