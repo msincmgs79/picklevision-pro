@@ -1,7 +1,9 @@
 import { CourtCard, PageIntro, SampleDataNote, SectionHead } from "../../../components/competition/ui";
 import { getCourts, matchOnCourt } from "../../../lib/competition/data";
+import { loadCompetition } from "../../../lib/competition/load";
 
-export default function LiveCourts() {
+export default async function LiveCourts() {
+  await loadCompetition();
   const rows = getCourts().map((c) => ({ c, ...matchOnCourt(c.id) }));
   const live = rows.filter((r) => r.now?.status === "live");
   const rest = rows.filter((r) => r.now?.status !== "live");

@@ -1,20 +1,20 @@
 import Link from "next/link";
 import { MatchRow, PageIntro, SampleDataNote } from "../../../components/competition/ui";
 import { dayOf, getMatches, getMe, matchesForPlayer, timeOf } from "../../../lib/competition/data";
+import { loadCompetition } from "../../../lib/competition/load";
 
-const DAYS = [
-  ["2026-12-20", "Sat 20 Dec"],
-  ["2026-12-21", "Sun 21 Dec"],
-] as const;
+const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 // Reads ?d= / ?day= filters, so render per request.
 export const dynamic = "force-dynamic";
 
-export default function Schedule({ searchParams }: { searchParams: { day?: string; mine?: string } }) {
-  const day = DAYS.find(([d]) => d === searchParams.day)?.[0] ?? DAYS[0][0];
+export default async function Schedule({ searchParams }: { searchParams: { day?: string; mine?: string } }) {
+  await loadCompetition();
+  const DAYS = Array.from(new Set(getMatches().map((m) => dayOf(m.startsAt)))).sort().map((d) => [d, dayLabel(d)] as const);
+  const day = DAYS.find(([d]) => d === searchParams.day)?.[0] ?? DAYS[0]?.[0] ?? "";
   const onlyMine = searchParams.mine === "1";
   const me = getMe();
-  const mineIds = new Set(matchesForPlayer(me.id).map((m) => m.id));
+  const mineIds = new Set(me ? matchesForPlayer(me.id).map((m) => m.id) : []);
   let ms = getMatches()
     .filter((m) => dayOf(m.startsAt) === day)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));

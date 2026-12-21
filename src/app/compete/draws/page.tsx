@@ -1,21 +1,28 @@
 import Link from "next/link";
 import { LiveDot, PageIntro, SampleDataNote } from "../../../components/competition/ui";
 import { currentGame, getEvent, getMatches, teamLabel, timeOf, winner, getCourt } from "../../../lib/competition/data";
+import { loadCompetition } from "../../../lib/competition/load";
 
-const ROUNDS = [
-  ["R16", "Round of 16"],
-  ["QF", "Quarterfinals"],
-  ["SF", "Semifinals"],
-  ["F", "Final"],
-] as const;
+const ORDER = ["RR1", "RR2", "RR3", "RR4", "RR5", "RR6", "RR7", "R64", "R32", "R16", "QF", "SF", "F"];
 
 // Reads ?d= / ?day= filters, so render per request.
 export const dynamic = "force-dynamic";
 
-export default function Draws({ searchParams }: { searchParams: { d?: string } }) {
+export default async function Draws({ searchParams }: { searchParams: { d?: string } }) {
+  await loadCompetition();
   const event = getEvent();
   const div = event.divisions.find((d) => d.id === searchParams.d) ?? event.divisions[0];
+  if (!div)
+    return (
+      <div className="card" style={{ textAlign: "center", padding: 36 }}>
+        <div className="section-title">No draws published yet</div>
+        <p className="muted" style={{ marginTop: 6 }}>Draws appear here as soon as the tournament director publishes them.</p>
+      </div>
+    );
   const ms = getMatches().filter((m) => m.divisionId === div.id);
+  const ROUNDS = Array.from(new Set(ms.map((m) => m.round)))
+    .sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))
+    .map((r) => [r, ms.find((m) => m.round === r)?.roundLabel.replace(/^.* · /, "") ?? r] as const);
 
   return (
     <div>

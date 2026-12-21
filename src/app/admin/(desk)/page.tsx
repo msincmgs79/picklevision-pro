@@ -251,7 +251,7 @@ export default function Today() {
 }
 
 function BeforeEvent() {
-  const { state } = useDesk();
+  const { state, live, loadSample } = useDesk();
   const upcoming = state.events.filter((e) => e.status === "draft" || e.status === "published").sort((a, b) => a.startDate.localeCompare(b.startDate));
   return (
     <div>
@@ -261,7 +261,16 @@ function BeforeEvent() {
         sub="Here is how your next events are shaping up."
         right={<Link href="/admin/events/new" className="btn btn-primary">+ New event</Link>}
       />
-      {upcoming.length === 0 && <div className="dk-allgood">No upcoming events. Create one, or copy a past event in two taps.</div>}
+      {upcoming.length === 0 && (
+        <div className="dk-allgood" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span>No upcoming events. Create one, or copy a past event in two taps.</span>
+          {live && state.events.length === 0 && (
+            <button type="button" className="btn btn-sm" onClick={loadSample}>
+              Load a sample event to try things out
+            </button>
+          )}
+        </div>
+      )}
       {upcoming.map((ev) => {
         const entries = state.entries.filter((e) => e.eventId === ev.id);
         const st = stepStatus(state, ev);

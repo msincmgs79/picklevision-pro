@@ -15,7 +15,7 @@ const OWNERS: StaffRole[] = ["owner", "admin"];
 export default function DeskShell({ role, children }: { role: StaffRole; children: React.ReactNode }) {
   const pathname = usePathname() ?? "";
   const router = useRouter();
-  const { state, ready, who, roleLabel, demo, toast, undo, dismissToast, reset } = useDesk();
+  const { state, ready, who, roleLabel, demo, live, sync, toast, undo, dismissToast, reset } = useDesk();
   const liveEvent = state.events.find((e) => e.status === "live") ?? state.events.find((e) => e.status === "published");
   const board = liveEvent ? `/admin/events/${liveEvent.id}/run` : "/admin/events";
 
@@ -55,7 +55,11 @@ export default function DeskShell({ role, children }: { role: StaffRole; childre
             Director <span>Desk</span>
           </b>
         </Link>
-        <Link href="/compete" className="btn btn-sm">View public site</Link>
+        {live && sync !== "saved" ? (
+          <span className="cp-pill warn">{sync === "saving" || sync === "loading" ? "Saving…" : "Not saved"}</span>
+        ) : (
+          <Link href="/compete" className="btn btn-sm">View public site</Link>
+        )}
       </header>
 
       <aside className="dk-side" aria-label="Director Desk">
@@ -84,6 +88,11 @@ export default function DeskShell({ role, children }: { role: StaffRole; childre
         ))}
         <div className="dk-foot">
           <Link href="/compete" className="btn btn-sm" style={{ justifyContent: "center" }}>View public site ↗</Link>
+          {live && (
+            <span className={"cp-pill " + (sync === "saved" ? "good" : sync === "saving" || sync === "loading" ? "" : "warn")} style={{ alignSelf: "flex-start" }}>
+              {sync === "saved" ? "● Saved" : sync === "saving" ? "Saving…" : sync === "loading" ? "Loading…" : sync === "offline" ? "Offline · will retry" : "Not saved · retrying"}
+            </span>
+          )}
           <div>
             <div className="dk-who">{who}</div>
             <div className="cp-mono" style={{ fontSize: 10 }}>{roleLabel}</div>

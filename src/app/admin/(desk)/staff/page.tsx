@@ -15,7 +15,17 @@ const ROLES: { v: StaffRole; l: string; can: string }[] = [
 ];
 
 export default function Staff() {
-  const { state, act, roleLabel, who } = useDesk();
+  const { state, act, roleLabel, who, live, clubId, notify } = useDesk();
+  const [busy, setBusy] = useState(false);
+
+  // Live mode: the account and its club role change on the server first.
+  async function server(action: "invite" | "role" | "remove", email: string, r?: StaffRole, n?: string) {
+    if (!live) return true;
+    const res = await fetch("/api/admin/staff", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, clubId, email, role: r, name: n }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) notify(j.error || "Could not update staff.");
+    return res.ok;
+  }
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<StaffRole>("td");
@@ -55,9 +65,12 @@ export default function Staff() {
                         aria-label={`Role for ${s.name}`}
                         value={s.role}
                         disabled={s.role === "owner" && owners === 1}
-                        onChange={(e) => act("Changed role", setStaffRole(s.id, e.target.value as StaffRole), { detail: `${s.name} → ${ROLES.find((r) => r.v === e.target.value)?.l}` })}
+                        onChange={async (e) => {
+                          const r = e.target.value as StaffRole;
+                          if (await server("role", s.email, r, s.name)) act("Changed role", setStaffRole(s.id, r), { detail: `${s.name} → ${ROLES.find((x) => x.v === r)?.l}`, noUndo: live });
+                        }}
                       >
-                        {ROLES.map((r) => (
+                        {ROLES.filter((r) => r.v !== "owner" || s.role === "owner").map((r) => (
                           <option key={r.v} value={r.v}>{r.l}</option>
                         ))}
                       </select>
@@ -65,7 +78,9 @@ export default function Staff() {
                     <td>{s.status === "active" ? <span className="cp-pill good">Active</span> : <span className="cp-pill warn">Invited</span>}</td>
                     <td style={{ textAlign: "right" }}>
                       {!(s.role === "owner" && owners === 1) && (
-                        <button type="button" className="btn btn-sm btn-ghost" onClick={() => act("Removed staff", removeStaff(s.id), { detail: s.name })}>Remove</button>
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={async () => {
+                          if (await server("remove", s.email)) act("Removed staff", removeStaff(s.id), { detail: s.name, noUndo: live });
+                        }}>Remove</button>
                       )}
                     </td>
                   </tr>
@@ -94,10 +109,14 @@ export default function Staff() {
         <div>
           <form
             className="card"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (!name.trim() || !email.includes("@")) return;
-              act("Invited staff", inviteStaff(name.trim(), email.trim(), role), { detail: `${name.trim()} as ${ROLES.find((r) => r.v === role)?.l}` });
+              if (!name.trim() || !email.includes("@") || busy) return;
+              setBusy(true);
+              const ok = await server("invite", email.trim(), role, name.trim());
+              setBusy(false);
+              if (!ok) return;
+              act("Invited staff", inviteStaff(name.trim(), email.trim(), role), { detail: `${name.trim()} as ${ROLES.find((r) => r.v === role)?.l}`, noUndo: live });
               setName("");
               setEmail("");
             }}
@@ -123,8 +142,8 @@ export default function Staff() {
                 </label>
               ))}
             </div>
-            <button className="btn btn-primary" type="submit" style={{ marginTop: 12, width: "100%", justifyContent: "center" }} disabled={!name.trim() || !email.includes("@")}>
-              Send invite
+            <button className="btn btn-primary" type="submit" style={{ marginTop: 12, width: "100%", justifyContent: "center" }} disabled={!name.trim() || !email.includes("@") || busy}>
+              {busy ? "Sending…" : "Send invite"}
             </button>
             <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>They get an email link to set a password and land in the Director Desk. Referees don&rsquo;t need an account: they use the code from the Court Board.</p>
           </form>

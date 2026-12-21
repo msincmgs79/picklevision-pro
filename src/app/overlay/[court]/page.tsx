@@ -1,11 +1,15 @@
 import { notFound } from "next/navigation";
+import LiveRefresh from "../../../components/competition/LiveRefresh";
+import { loadCompetition } from "../../../lib/competition/load";
 import { divisionCode, getClub, getCourtByNumber, getEvent, matchOnCourt, teamLabel } from "../../../lib/competition/data";
 
 export const metadata = { title: "Stream score overlay" };
+export const dynamic = "force-dynamic";
 
 // Transparent page for an OBS browser source (1920×1080). ?preview=1 shows a
 // dark stand-in for the camera so it can be checked in a normal browser.
-export default function Overlay({ params, searchParams }: { params: { court: string }; searchParams: { preview?: string } }) {
+export default async function Overlay({ params, searchParams }: { params: { court: string }; searchParams: { preview?: string } }) {
+  const data = await loadCompetition();
   const court = getCourtByNumber(Number(params.court));
   if (!court) notFound();
   const { now } = matchOnCourt(court.id);
@@ -42,6 +46,7 @@ export default function Overlay({ params, searchParams }: { params: { court: str
           <div className="ov-brand">PICKLE<span>VISION</span></div>
         )}
       </div>
+      <LiveRefresh clubId={data.clubId} />
     </>
   );
 }

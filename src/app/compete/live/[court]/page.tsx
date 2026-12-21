@@ -11,8 +11,10 @@ import {
   teamPlayers,
   timeOf,
 } from "../../../../lib/competition/data";
+import { loadCompetition } from "../../../../lib/competition/load";
 
-export default function CourtView({ params }: { params: { court: string } }) {
+export default async function CourtView({ params }: { params: { court: string } }) {
+  await loadCompetition();
   const court = getCourtByNumber(Number(params.court));
   if (!court) notFound();
   const { now, next } = matchOnCourt(court.id);

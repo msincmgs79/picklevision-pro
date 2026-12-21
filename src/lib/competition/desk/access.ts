@@ -81,3 +81,14 @@ async function inPlatformAdmins(supabase: ReturnType<typeof createClient>, userI
   const { data, error } = await supabase.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
   return !error && !!data;
 }
+
+/** The club this deployment runs, if the Desk tables are set up; otherwise undefined (demo mode). */
+export async function getDeskClubId(): Promise<string | undefined> {
+  if (!isSupabaseConfigured) return undefined;
+  const supabase = createClient();
+  const { data: club } = await supabase.from("clubs").select("id").eq("slug", process.env.NEXT_PUBLIC_CLUB_SLUG || "88").maybeSingle();
+  if (!club) return undefined;
+  const { error } = await supabase.from("desk_state").select("club_id").eq("club_id", club.id).limit(1);
+  if (error) return undefined;
+  return club.id as string;
+}

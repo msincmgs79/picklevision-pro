@@ -20,6 +20,7 @@ create table if not exists platform_admins (
   created_at timestamptz default now()
 );
 alter table platform_admins enable row level security;
+drop policy if exists "read own super admin row" on platform_admins;
 create policy "read own super admin row" on platform_admins for select using (user_id = auth.uid());
 -- No insert/update/delete policy: only the SQL editor (service role) can add or remove one.
 
@@ -42,6 +43,7 @@ $$;
 
 -- Only owners/admins may add or change staff (replaces the broader policy).
 drop policy if exists "staff write members" on club_members;
+drop policy if exists "owners manage members" on club_members;
 create policy "owners manage members" on club_members for all
   using (club_role_in(club_id, array['owner','admin']))
   with check (club_role_in(club_id, array['owner','admin']));
@@ -108,6 +110,7 @@ create table if not exists staff_invites (
   unique (club_id, email)
 );
 alter table staff_invites enable row level security;
+drop policy if exists "owners manage invites" on staff_invites;
 create policy "owners manage invites" on staff_invites for all
   using (club_role_in(club_id, array['owner','admin']))
   with check (club_role_in(club_id, array['owner','admin']));
@@ -138,6 +141,7 @@ create table if not exists referee_codes (
   revoked boolean default false
 );
 alter table referee_codes enable row level security;
+drop policy if exists "staff manage codes" on referee_codes;
 create policy "staff manage codes" on referee_codes for all using (is_club_staff(club_id)) with check (is_club_staff(club_id));
 
 -- Resolves a code to its match for the referee screen (no account needed).
@@ -180,6 +184,7 @@ create table if not exists audit_log (
   at timestamptz default now()
 );
 alter table audit_log enable row level security;
+drop policy if exists "staff read audit" on audit_log;
 create policy "staff read audit" on audit_log for select using (is_club_staff(club_id));
 
 create or replace function audit_matches() returns trigger
@@ -232,5 +237,7 @@ grant execute on function public.custom_access_token_hook to supabase_auth_admin
 revoke execute on function public.custom_access_token_hook from authenticated, anon, public;
 grant select on public.club_members to supabase_auth_admin;
 grant select on public.platform_admins to supabase_auth_admin;
+drop policy if exists "auth admin reads super admins" on platform_admins;
 create policy "auth admin reads super admins" on platform_admins as permissive for select to supabase_auth_admin using (true);
+drop policy if exists "auth admin reads members" on club_members;
 create policy "auth admin reads members" on club_members as permissive for select to supabase_auth_admin using (true);
