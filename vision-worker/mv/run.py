@@ -77,7 +77,13 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
                 yield pid, o
 
     ball = clean_ball(p1.ball, info["width"])
-    events = detect_events(ball, p1.proc_fps, info["width"], players_at, court) if p1.ball_name != "none" else []
+    audio_times = None
+    if info.get("has_audio"):
+        from .audio import onsets  # noqa: WPS433
+
+        audio_times, _ = onsets(path)
+    events = (detect_events(ball, p1.proc_fps, info["width"], players_at, court, audio_times)
+              if p1.ball_name != "none" else [])
     hits = [e for e in events if e["kind"] == "hit"]
     bounces = [e for e in events if e["kind"] == "bounce"]
     activity = ball_activity(ball, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
@@ -98,6 +104,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "segModel": p1.seg_name,
         "ballModel": p1.ball_name,
         "procFps": round(p1.proc_fps, 3),
+        "audioOnsets": int(len(audio_times)) if audio_times is not None else None,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)

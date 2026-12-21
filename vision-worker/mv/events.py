@@ -42,24 +42,46 @@ def clean_ball(raw, W, max_gap=6, min_len=4):
 
 
 def _player_at(players_at, k, x, y):
-    """Which player (if any) is close enough to the ball at frame k to have hit it."""
+    """Which player (if any) is close enough to the ball at frame k to have hit it.
+
+    Returns (distance, pid, obs, low) where low=True means the ball is down at
+    the player's feet (a bounce next to them, not a hit).
+    """
     best = None
     for pid, o in players_at(k):
         x1, y1, x2, y2 = o.box
         w, h = x2 - x1, y2 - y1
         if x1 - 0.45 * w <= x <= x2 + 0.45 * w and y1 - 0.35 * h <= y <= y2 + 0.05 * h:
             d = np.hypot(x - (x1 + x2) / 2, y - (y1 + 0.35 * h))
+            low = y > y1 + 0.78 * h
             if best is None or d < best[0]:
-                best = (d, pid, o)
+                best = (d, pid, o, low)
     return best
 
 
-def detect_events(ball, fps, W, players_at, court):
-    """Direction changes in the ball path. Near a player = hit, else = bounce."""
+def _near(times, t, before=0.2, after=0.08):
+    if times is None or len(times) == 0:
+        return False
+    i = np.searchsorted(times, t - after)
+    return i < len(times) and times[i] <= t + before
+
+
+def detect_events(ball, fps, W, players_at, court, audio_times=None):
+    """Hits and bounces from the ball path, confirmed by paddle sounds when the
+    video has audio.
+
+    A direction change down at a player's feet, or away from any player, is a
+    bounce. Near a player's hitting zone it is a hit if a paddle sound is close
+    in time (or, with no audio, if the turn is sharp). A paddle sound with the
+    ball in a player's hitting zone but no clear turn is also a hit; that catches
+    the hit straight after a bounce, which the turn test tends to swallow.
+    """
     n = len(ball)
+    has_audio = audio_times is not None and len(audio_times) > 0
     lag = max(2, int(round(fps * 0.1)))
     min_step = 0.002 * W
     scores = np.zeros(n)
+    down_up = np.zeros(n, bool)
     for t in range(lag, n - lag):
         a, b, c = ball[t - lag], ball[t], ball[t + lag]
         if np.isnan(a).any() or np.isnan(b).any() or np.isnan(c).any():
@@ -71,16 +93,24 @@ def detect_events(ball, fps, W, players_at, court):
         cos = float(np.dot(v1, v2) / (n1 * n2))
         if cos < 0.55:  # > ~57 degree turn
             scores[t] = 1 - cos
+            down_up[t] = v1[1] > 0 and v2[1] < 0  # falling, then rising in the image
     events = []
-    min_sep = int(fps * 0.35)
+    min_sep = int(fps * 0.2)
     t = 0
     while t < n:
         if scores[t] > 0:
             j = t + int(np.argmax(scores[t:t + min_sep]))
             x, y = ball[j]
-            hit = _player_at(players_at, j, x, y)
-            if hit:
-                events.append({"k": j, "kind": "hit", "player": hit[1], "o": hit[2], "x": float(x), "y": float(y)})
+            near = _player_at(players_at, j, x, y)
+            tj = j / fps
+            sound = _near(audio_times, tj) if has_audio else None
+            is_hit = False
+            if near and not (near[3] and down_up[j]):
+                is_hit = sound if has_audio else scores[j] > 0.9
+                if has_audio and not sound and scores[j] > 1.6 and not down_up[j]:
+                    is_hit = True  # very sharp reversal at the paddle, sound masked
+            if is_hit:
+                events.append({"k": j, "kind": "hit", "player": near[1], "o": near[2], "x": float(x), "y": float(y)})
             else:
                 cx, cy = court.to_court([(x, y)])[0]
                 events.append({"k": j, "kind": "bounce", "x": float(x), "y": float(y),
@@ -88,6 +118,25 @@ def detect_events(ball, fps, W, players_at, court):
             t = j + min_sep
         else:
             t += 1
+    if has_audio:
+        taken = np.array(sorted(e["k"] for e in events if e["kind"] == "hit"))
+        for ta in audio_times:
+            k = int(round((ta - 0.05) * fps))
+            if k < 0 or k >= n:
+                continue
+            if len(taken) and np.min(np.abs(taken - k)) < fps * 0.25:
+                continue
+            # ball position around the contact: nearest tracked point within 0.1 s
+            cand = [kk for kk in range(max(0, k - lag), min(n, k + lag + 1)) if not np.isnan(ball[kk]).any()]
+            if not cand:
+                continue
+            kk = min(cand, key=lambda q: abs(q - k))
+            x, y = ball[kk]
+            near = _player_at(players_at, kk, x, y)
+            if near and not near[3]:
+                events.append({"k": kk, "kind": "hit", "player": near[1], "o": near[2], "x": float(x), "y": float(y)})
+                taken = np.sort(np.append(taken, kk))
+        events.sort(key=lambda e: e["k"])
     return events
 
 
@@ -159,7 +208,8 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
                 continue
             clean.append(h)
         start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
-        rallies.append((max(a - int(fps * 0.5), start_k), b, clean))
+        end_k = min(b, clean[-1]["k"] + int(fps * 2.0)) if clean else b
+        rallies.append((max(a - int(fps * 0.5), start_k), end_k, clean))
 
     out = []
     for i, (a, b, rh) in enumerate(rallies):
