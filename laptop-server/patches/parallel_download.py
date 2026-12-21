@@ -46,7 +46,8 @@ def _download_video_uncached(video_url: str) -> str:
     logger.info(f"[INFERENCE] Downloading video ({size / 1e6:.1f} MB, {DL_PARTS} connections) "
                 f"from {video_url[:60]}...")
     t0 = time.time()
-    fd, out = tempfile.mkstemp(suffix=".mp4")
+    os.makedirs(VIDEO_WORK_DIR, exist_ok=True)
+    fd, out = tempfile.mkstemp(suffix=".mp4", dir=VIDEO_WORK_DIR)  # on the cache disk: no copy afterwards
     os.ftruncate(fd, size)
     os.close(fd)
     pieces = [(s, min(size, s + DL_PIECE) - 1) for s in range(0, size, DL_PIECE)]
@@ -102,7 +103,7 @@ def _download_video_single(video_url: str) -> str:
 
 if src.count(OLD) != 1:
     sys.exit("parallel_download: _download_video_uncached not found (run download_cache first)")
-for need in ("MAX_DOWNLOAD_BYTES", "import requests", "import threading"):
+for need in ("MAX_DOWNLOAD_BYTES", "import requests", "import threading", "VIDEO_WORK_DIR = "):
     if need not in src:
         sys.exit(f"parallel_download: missing {need}, patch not applied")
 src = src.replace(OLD, NEW)
