@@ -1,0 +1,133 @@
+"""Run the whole Match Vision pipeline for one video.
+
+CLI (local test):  python -m mv.run VIDEO_OR_URL --corners "[[x,y],...]" --out DIR
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import time
+
+import numpy as np
+
+from . import __version__
+from .analyze import run_pass1
+from .court import Court
+from .events import classify_shots, clean_ball, detect_events, rallies_from_hits
+from .identity import resolve
+from .render import render
+from .stats import build_timeline, movement, player_tracks, thumb
+from .video import download, probe
+
+log = logging.getLogger("mv.run")
+
+STAGES = [("download", 0.08), ("analyse", 0.57), ("events", 0.05), ("render", 0.30)]
+
+
+class Progress:
+    def __init__(self, cb=None):
+        self.cb = cb
+        self.stage = None
+        self.base = 0.0
+        self.weight = 0.0
+
+    def start(self, name):
+        acc = 0.0
+        for n, w in STAGES:
+            if n == name:
+                self.stage, self.base, self.weight = name, acc, w
+                break
+            acc += w
+        self(0.0)
+
+    def __call__(self, frac):
+        if self.cb:
+            self.cb(self.stage, round(self.base + self.weight * max(0.0, min(1.0, frac)), 4))
+
+
+def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=None, ball_det=None):
+    t0 = time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    pr = Progress(progress_cb)
+    pr.start("download")
+    path = download(video, pr)
+    info = probe(path)
+    if not info["frames"]:
+        raise RuntimeError("Could not read the video.")
+    if not corners or len(corners) != 4:
+        raise ValueError("Match Vision needs the 4 court corners.")
+
+    pr.start("analyse")
+    p1 = run_pass1(path, info, corners, pr, segmenter=segmenter, ball_det=ball_det)
+
+    pr.start("events")
+    tid_to_pid, players, ident = resolve(p1, player_names)
+    if not players:
+        raise RuntimeError("No players found on the court. Check the court corners.")
+    tracks = player_tracks(ident, p1.n_frames, p1.seg_every)
+    court = Court(corners)
+
+    def players_at(k):
+        k0 = k - k % p1.seg_every
+        for pid, tr in tracks.items():
+            o = tr.get(k0) or tr.get(k0 + p1.seg_every) or tr.get(k0 - p1.seg_every)
+            if o is not None:
+                yield pid, o
+
+    ball = clean_ball(p1.ball, info["width"])
+    events = detect_events(ball, p1.proc_fps, info["width"], players_at, court) if p1.ball_name != "none" else []
+    hits = [e for e in events if e["kind"] == "hit"]
+    bounces = [e for e in events if e["kind"] == "bounce"]
+    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames)
+    hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
+    classify_shots(hits, ball, p1.proc_fps, court, info["height"])
+    moves = {pid: movement(tr, p1.proc_fps) for pid, tr in tracks.items()}
+    thumbs = {}
+    for p in players:
+        best = None
+        for t in ident[p["id"]]["tids"]:
+            ti = p1.tracks.get(t)
+            if ti is not None and ti.best_crop is not None and (best is None or ti.best_score > best.best_score):
+                best = ti
+        thumbs[p["id"]] = thumb(best.best_crop) if best else None
+    meta = {
+        "worker": __version__,
+        "segModel": p1.seg_name,
+        "ballModel": p1.ball_name,
+        "procFps": round(p1.proc_fps, 3),
+        "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
+    pr(1.0)
+
+    pr.start("render")
+    overlay = os.path.join(out_dir, "overlay.mp4")
+    render(path, info, p1, players, tracks, ball, corners, overlay, pr)
+    timeline["meta"]["seconds"] = round(time.time() - t0, 1)
+    with open(os.path.join(out_dir, "timeline.json"), "w") as f:
+        json.dump(timeline, f, separators=(",", ":"))
+    return {"overlay": overlay, "timeline": os.path.join(out_dir, "timeline.json"), "seconds": time.time() - t0}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("video")
+    ap.add_argument("--corners", required=True)
+    ap.add_argument("--out", default="out")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO)
+    last = [None, -1]
+
+    def cb(stage, p):
+        if stage != last[0] or p - last[1] >= 0.05:
+            print(f"{stage:9s} {p * 100:5.1f}%", flush=True)
+            last[:] = [stage, p]
+
+    res = run(args.video, json.loads(args.corners), args.out, progress_cb=cb)
+    print(json.dumps(res, default=str))
+
+
+if __name__ == "__main__":
+    main()

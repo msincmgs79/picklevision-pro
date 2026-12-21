@@ -1,0 +1,35 @@
+# Match Vision worker on the laptop. Runs next to the analysis API (port 8000)
+# and is published by the same Tailscale Funnel under /vision (see install.ps1).
+services:
+  vision:
+    build:
+      context: .
+    image: picklevision-vision-gpu
+    container_name: picklevision-vision
+    restart: always
+    environment:
+      VISION_DEVICE: cuda
+      SEG_MODEL_SIZE: "${SEG_MODEL_SIZE:-small}"
+      VISION_PROC_FPS: "${VISION_PROC_FPS:-30}"
+      VISION_SEG_FPS: "${VISION_SEG_FPS:-15}"
+      VISION_OUT_WIDTH: "${VISION_OUT_WIDTH:-1280}"
+      VISION_UNLOAD_IDLE_S: "900"
+    volumes:
+      - vision-data:/data
+      # Today's ball model, read from the backend checkout (not copied into git).
+      - "${BALL_MODEL_FILE:-../../backend/railway/models/best.pt}:/models/best.pt:ro"
+    ports:
+      - "127.0.0.1:8001:8001"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu, video, compute, utility]
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+volumes:
+  vision-data:

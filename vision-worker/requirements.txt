@@ -1,0 +1,13 @@
+# Match Vision worker. Licences: everything Apache-2.0 / MIT / BSD except the
+# optional legacy ball model, which needs ultralytics (AGPL-3.0) - see README.
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+pydantic>=2.7,<3
+requests>=2.31
+numpy>=1.26,<3
+scipy>=1.11
+pillow>=10.1
+opencv-python>=4.10,<5
+supervision==0.34.1
+trackers==2.7.1
+rfdetr==1.13.2
