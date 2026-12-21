@@ -40,6 +40,8 @@ export type DeskEvent = {
   /** Players enter themselves with this code (6 chars, shown as ABC-DEF). */
   entryCode?: string;
   entryCodeOn?: boolean;
+  /** Players pay the entry fee online (Stripe) when they enter with the code. */
+  payOnline?: boolean;
 };
 
 export type DeskPlayer = {
@@ -65,6 +67,8 @@ export type Entry = {
   playerIds: string[]; // 1 for singles, 2 for doubles (1 = still needs a partner)
   paid: boolean;
   checkedIn: boolean;
+  /** Paid online through Stripe (amount in THB). */
+  paidOnline?: number;
   seed?: number;
 };
 
@@ -147,4 +151,6 @@ export type EntryRequest = {
   partnerEmail?: string;
   partnerDupr?: number;
   note?: string;
+  /** Paid online through Stripe (amount in THB). */
+  paidOnline?: number;
 };

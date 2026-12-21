@@ -63,6 +63,8 @@ export type Court = {
   scorer?: string;
   scorerOnline?: boolean;
   nextLabel?: string;
+  /** YouTube live link for this court's camera (shown on the public court page). */
+  youtube?: string;
 };
 
 export type Division = { id: string; code: string; name: string };

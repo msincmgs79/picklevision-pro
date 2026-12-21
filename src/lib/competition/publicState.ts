@@ -28,7 +28,7 @@ export function toPublic(s: DeskState): PublicState {
   const playerIds = new Set(entries.flatMap((e) => e.playerIds));
   return {
     settings: { name: s.settings.name, shortName: s.settings.shortName, city: s.settings.city, brandColor: s.settings.brandColor, poweredBy: s.settings.poweredBy },
-    courts: s.courts.map((c) => ({ id: c.id, number: c.number, name: c.name, hasCamera: c.hasCamera, scorer: c.scorer, scorerOnline: c.scorerOnline, nextLabel: c.nextLabel })),
+    courts: s.courts.map((c) => ({ id: c.id, number: c.number, name: c.name, hasCamera: c.hasCamera, scorer: c.scorer, scorerOnline: c.scorerOnline, nextLabel: c.nextLabel, youtube: c.youtube })),
     events: events.map((e) => ({
       id: e.id,
       name: e.name,

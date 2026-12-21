@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useDesk } from "../../../../lib/competition/desk/store";
 import { entryLabel } from "../../../../lib/competition/desk/engine";
-import { addScreen, removeScreen, setStreaming, updateScreen } from "../../../../lib/competition/desk/actions";
+import { addScreen, removeScreen, setCourtYoutube, setStreaming, updateScreen } from "../../../../lib/competition/desk/actions";
 import { DeskHead, Section } from "../../../../components/desk/ui";
+import { youtubeEmbed } from "../../../../lib/competition/youtube";
 import type { ScreenKind } from "../../../../lib/competition/desk/types";
 
 const SHOWS: { v: ScreenKind; l: string; path: (n?: number) => string }[] = [
@@ -102,18 +103,53 @@ export default function Screens() {
             );
           })}
 
-          <Section title="Overlay links for OBS" />
-          <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>Add as a Browser Source (1920×1080). The score updates by itself.</p>
+          <Section title="Stream a court to YouTube" />
+          <ol className="muted dk-steps" style={{ fontSize: 13, margin: "0 0 10px 18px", lineHeight: 1.6 }}>
+            <li>In OBS on the court PC, add the court camera, then add a <b>Browser Source</b> with the overlay link below (1920×1080). The live score sits on top of the video and updates by itself.</li>
+            <li>In YouTube Studio, choose <b>Go live → Stream</b>, copy the stream key into OBS (Settings → Stream), and start streaming.</li>
+            <li>Paste the YouTube link of that stream here. Fans then watch it on the court&apos;s live page, next to the score.</li>
+          </ol>
           {state.courts.filter((c) => c.hasCamera).map((c) => (
-            <div key={c.id} className="dk-row">
-              <span style={{ fontWeight: 700, minWidth: 70 }}>{c.name}</span>
-              <code className="muted" style={{ flex: 1, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{origin}/overlay/{c.number}</code>
-              <button type="button" className="btn btn-sm" onClick={() => copy(`${origin}/overlay/${c.number}`)}>Copy</button>
+            <div key={c.id} className="card" style={{ padding: 12, marginBottom: 8 }}>
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ fontWeight: 700, minWidth: 70 }}>{c.name}</span>
+                <code className="muted" style={{ flex: 1, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 120 }}>{origin}/overlay/{c.number}</code>
+                <button type="button" className="btn btn-sm" onClick={() => copy(`${origin}/overlay/${c.number}`)}>Copy overlay link</button>
+              </div>
+              <YoutubeField courtId={c.id} value={c.youtube ?? ""} onSave={(v) => act(v ? "Saved stream link" : "Removed stream link", setCourtYoutube(c.id, v), { detail: c.name })} />
             </div>
           ))}
           <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>YouTube channel: {state.settings.youtubeChannel || "not set"} · stream key {state.settings.streamKeySaved ? "saved" : "missing"} (Club settings)</p>
         </div>
       </div>
     </div>
+  );
+}
+
+function YoutubeField({ courtId, value, onSave }: { courtId: string; value: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const bad = !!v.trim() && !youtubeEmbed(v);
+  return (
+    <form
+      style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!bad) onSave(v.trim());
+      }}
+    >
+      <input
+        className="cp-input"
+        aria-label="YouTube live link"
+        id={`yt-${courtId}`}
+        placeholder="YouTube live link, e.g. https://youtube.com/live/…"
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        style={{ flex: "1 1 220px", minHeight: 38 }}
+      />
+      <button type="submit" className="btn btn-sm" disabled={bad || v.trim() === value}>
+        Save
+      </button>
+      {bad && <span className="dk-issue" style={{ flexBasis: "100%" }}>That doesn&apos;t look like a YouTube video, live or channel link.</span>}
+    </form>
   );
 }

@@ -38,6 +38,38 @@ export default function Results({ params }: { params: { id: string } }) {
     notify("Results downloaded");
   }
 
+  // DUPR club upload: one row per match with each player's DUPR ID and up to
+  // five game scores. Forfeits are left out (DUPR doesn't rate them).
+  const rated = done.filter((m) => !m.forfeit && m.games.length > 0);
+  const pids = (entryId: string) => state.entries.find((e) => e.id === entryId)?.playerIds ?? [];
+  const missingDupr = Array.from(new Set(rated.flatMap((m) => [...pids(m.teamA), ...pids(m.teamB)]))).filter((pid) => !state.players.find((p) => p.id === pid)?.duprId);
+
+  function exportDupr() {
+    const head = ["matchType", "scoreType", "event", "date", "location"];
+    ["A", "B"].forEach((t) => [1, 2].forEach((n) => head.push(`player${t}${n}`, `player${t}${n}DuprId`)));
+    [1, 2, 3, 4, 5].forEach((g) => head.push(`teamAGame${g}`, `teamBGame${g}`));
+    const rows = [head];
+    rated.forEach((m) => {
+      const div = ev.divisions.find((d) => d.id === m.divisionId);
+      const row = [div?.doubles === false ? "SINGLES" : "DOUBLES", m.format === "sideout11" ? "SIDEOUT" : "RALLY", `${ev.name} · ${div?.name ?? ""}`, m.startsAt.slice(0, 10), `${state.settings.name}, ${state.settings.city}`];
+      [m.teamA, m.teamB].forEach((t) => {
+        const ps = pids(t);
+        [0, 1].forEach((i) => {
+          const p = state.players.find((x) => x.id === ps[i]);
+          row.push(p?.name ?? "", p?.duprId ?? "");
+        });
+      });
+      [0, 1, 2, 3, 4].forEach((g) => row.push(m.games[g] ? String(m.games[g][0]) : "", m.games[g] ? String(m.games[g][1]) : ""));
+      rows.push(row);
+    });
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `${ev.name.replace(/\W+/g, "-")}-DUPR.csv`;
+    a.click();
+    notify(`DUPR file downloaded · ${rated.length} matches`);
+  }
+
   const medals = ev.divisions.map((d) => {
     const final = ms.find((m) => m.divisionId === d.id && m.round === "F");
     const w = final && matchWinner(final);
@@ -50,8 +82,8 @@ export default function Results({ params }: { params: { id: string } }) {
         <button type="button" className="btn" onClick={exportCsv} disabled={!done.length}>
           Download results (CSV)
         </button>
-        <button type="button" className="btn" onClick={() => notify("DUPR sync switches on once DUPR partner access is approved. Use the CSV for now.")} disabled={!done.length}>
-          Send to DUPR
+        <button type="button" className="btn" onClick={exportDupr} disabled={!rated.length}>
+          Download for DUPR
         </button>
         {ev.status !== "finished" ? (
           <button type="button" className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => act("Event finished", setEventStatus(ev.id, "finished"), { detail: `${ev.name} · results published` })}>
@@ -61,6 +93,20 @@ export default function Results({ params }: { params: { id: string } }) {
           <span className="cp-pill good" style={{ marginLeft: "auto" }}>Results published</span>
         )}
       </div>
+
+      {rated.length > 0 && (
+        <div className={`dk-need${missingDupr.length ? " warn" : ""}`} style={{ marginTop: 14 }}>
+          <span className="dk-need-icon">D</span>
+          <div className="dk-need-text">
+            <b>{missingDupr.length ? `${missingDupr.length} players have no DUPR ID` : "Ready for DUPR"}</b>
+            <span>
+              {missingDupr.length
+                ? `${missingDupr.map((pid) => state.players.find((p) => p.id === pid)?.name).join(", ")}. Add their IDs on the Players page first, or DUPR will skip those matches.`
+                : "Download for DUPR, then in your DUPR club go to Matches → Import Matches via CSV and upload the file."}
+            </span>
+          </div>
+        </div>
+      )}
 
       <Section title="Podium" />
       <div className="dk-grid3">

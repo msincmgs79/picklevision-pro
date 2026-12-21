@@ -7,9 +7,10 @@ import { isSupabaseConfigured } from "../../../lib/supabase/config";
 import { cleanCode, showCode, uid } from "../../../lib/competition/desk/engine";
 import { seedState, DESK_VERSION } from "../../../lib/competition/desk/seed";
 import type { DeskState } from "../../../lib/competition/desk/types";
+import { payEntry } from "../../../components/competition/PendingEntries";
 
 type Div = { id: string; code: string; name: string; doubles: boolean; maxRating?: number; cap: number; count: number };
-type Found = { eventId: string; name: string; startDate: string; endDate: string; fee?: number; clubName?: string; divisions: Div[] };
+type Found = { eventId: string; name: string; startDate: string; endDate: string; fee?: number; payOnline?: boolean; clubName?: string; divisions: Div[] };
 
 const DEMO_KEY = "pv-desk-v1";
 
@@ -32,6 +33,7 @@ function demoFind(code: string): Found | null {
     startDate: ev.startDate,
     endDate: ev.endDate,
     fee: ev.fee,
+    payOnline: ev.payOnline,
     clubName: s.settings.name,
     divisions: ev.divisions.map((d) => ({ ...d, count: s.entries.filter((x) => x.eventId === ev.id && x.divisionId === d.id).length })),
   };
@@ -59,6 +61,7 @@ export default function JoinForm({ live, signedIn, defaultName, initialCode }: {
   const [msg, setMsg] = useState<{ tone: "bad" | "good"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
+  const [doneCount, setDoneCount] = useState(1);
 
   const [div, setDiv] = useState("");
   const [name, setName] = useState(defaultName);
@@ -154,10 +157,28 @@ export default function JoinForm({ live, signedIn, defaultName, initialCode }: {
         ];
         localStorage.setItem(DEMO_KEY, JSON.stringify(s));
       }
-      if (result === "requested") setDone(`${d.code}${d.doubles && partner.trim() ? ` with ${partner.trim()}` : ""}`);
+      if (result === "requested") {
+        setDone(`${d.code}${d.doubles && partner.trim() ? ` with ${partner.trim()}` : ""}`);
+        setDoneCount(d.doubles && partner.trim() ? 2 : 1);
+      }
       else setMsg({ tone: "bad", text: MESSAGES[result] ?? "Something went wrong. Try again." });
     } catch {
       setMsg({ tone: "bad", text: "Couldn't send your entry. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function payNow() {
+    if (!found) return;
+    if (!useLive) return setMsg({ tone: "bad", text: "Sample data: online payment works once the event is live." });
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { data } = await createClient().rpc("my_competition_entries");
+      const mine = ((data as { kind: string; id: string; eventId: string; paid: boolean }[]) ?? []).find((x) => x.kind === "request" && x.eventId === found.eventId && !x.paid);
+      const err = mine ? await payEntry("request", mine.id) : "Couldn't find your entry. Pay from My events.";
+      if (err) setMsg({ tone: "bad", text: err });
     } finally {
       setBusy(false);
     }
@@ -209,7 +230,7 @@ export default function JoinForm({ live, signedIn, defaultName, initialCode }: {
           <div className="section-title" style={{ marginTop: 4 }}>{found.name}</div>
           <p className="muted" style={{ marginTop: 2 }}>
             {dateRange(found.startDate, found.endDate)}
-            {found.fee ? ` · ${found.fee.toLocaleString()} THB per player, paid at the club` : ""}
+            {found.fee ? ` · ${found.fee.toLocaleString()} THB per player, ${found.payOnline ? "pay online or at the club" : "paid at the club"}` : ""}
           </p>
 
           {done ? (
@@ -218,7 +239,15 @@ export default function JoinForm({ live, signedIn, defaultName, initialCode }: {
               <p style={{ marginTop: 8 }}>
                 You asked to enter <b>{done}</b>. The tournament director confirms entries, and it shows under My events once approved.
               </p>
-              <Link href="/compete/me" className="btn" style={{ marginTop: 8 }}>My events</Link>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                {found.payOnline && !!found.fee && (
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => payNow()}>
+                    {busy ? "Opening…" : `Pay ฿${(found.fee * doneCount).toLocaleString()} now`}
+                  </button>
+                )}
+                <Link href="/compete/me" className="btn">My events</Link>
+              </div>
+              {msg && <div role="status" style={{ marginTop: 10, color: "var(--poor)", fontWeight: 600, fontSize: 14 }}>{msg.text}</div>}
             </div>
           ) : useLive && !signedIn ? (
             <div style={{ marginTop: 14 }}>

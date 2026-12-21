@@ -58,7 +58,7 @@ export const moveMatch = (matchId: string, courtId: string, startsAt?: string): 
 export const saveEvent = (ev: DeskEvent): U => (s) =>
   s.events.some((e) => e.id === ev.id)
     ? // The entry code is changed only by setEntryCode, so a settings autosave never undoes it.
-      mapEvent(ev.id, (cur) => ({ ...ev, entryCode: cur.entryCode, entryCodeOn: cur.entryCodeOn }))(s)
+      mapEvent(ev.id, (cur) => ({ ...ev, entryCode: cur.entryCode, entryCodeOn: cur.entryCodeOn, payOnline: cur.payOnline }))(s)
     : { ...s, events: [ev, ...s.events] };
 
 export const copyEvent = (id: string): U => (s) => {
@@ -135,9 +135,16 @@ export const approveRequest = (reqId: string): U => (s) => {
   };
   const a = find(r.name, r.email, r.pvUserId, r.dupr);
   const b = r.partnerName?.trim() ? find(r.partnerName, r.partnerEmail, undefined, r.partnerDupr) : undefined;
-  const entry: Entry = { id: uid("en"), eventId: r.eventId, divisionId: r.divisionId, playerIds: [a.id, ...(b ? [b.id] : [])], paid: false, checkedIn: false };
+  const entry: Entry = { id: uid("en"), eventId: r.eventId, divisionId: r.divisionId, playerIds: [a.id, ...(b ? [b.id] : [])], paid: !!r.paidOnline, paidOnline: r.paidOnline, checkedIn: false };
   return { ...s, players: withClaimCodes(players), entries: [...s.entries, entry], requests: (s.requests ?? []).filter((x) => x.id !== reqId) };
 };
+
+export const setPayOnline = (eventId: string, on: boolean): U => mapEvent(eventId, (e) => ({ ...e, payOnline: on }));
+
+export const setCourtYoutube = (courtId: string, url: string): U => (s) => ({
+  ...s,
+  courts: s.courts.map((c) => (c.id === courtId ? { ...c, youtube: url.trim() || undefined } : c)),
+});
 
 export const declineRequest = (reqId: string): U => (s) => ({ ...s, requests: (s.requests ?? []).filter((x) => x.id !== reqId) });
 

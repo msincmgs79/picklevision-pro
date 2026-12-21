@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useDesk } from "../../../../../../lib/competition/desk/store";
 import { entryLabel, entryRating, showCode, uid } from "../../../../../../lib/competition/desk/engine";
 import { addPlayers, approveRequest, declineRequest, pairEntries, removeEntry, updateEntry } from "../../../../../../lib/competition/desk/actions";
-import { useInvitePlayers } from "../../../../../../components/desk/ui";
+import { useInvitePlayers, usePlayerAlert } from "../../../../../../components/desk/ui";
 import type { DeskPlayer, Entry } from "../../../../../../lib/competition/desk/types";
 
 // Step 2: who is playing. Problems first, then one table per division.
@@ -28,6 +28,7 @@ export default function EventPlayers({ params }: { params: { id: string } }) {
   });
   const invite = useInvitePlayers();
   const requests = (state.requests ?? []).filter((r) => r.eventId === ev.id);
+  const alertPlayers = usePlayerAlert();
   const [email, setEmail] = useState("");
 
   function findOrMake(n: string, rating?: number, em?: string): { player: DeskPlayer; isNew: boolean } {
@@ -75,11 +76,14 @@ export default function EventPlayers({ params }: { params: { id: string } }) {
                       <div>
                         <b>{team}</b> <span className="cp-pill">{d?.code ?? "Division removed"}</span>
                         <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
-                          {[r.dupr ? `DUPR ${r.dupr.toFixed(2)}` : null, d?.doubles && !r.partnerName ? "Needs a partner" : null, r.note ? `“${r.note}”` : null].filter(Boolean).join(" · ") || "No notes"}
+                          {[r.paidOnline ? `Paid online ฿${r.paidOnline.toLocaleString()}` : null, r.dupr ? `DUPR ${r.dupr.toFixed(2)}` : null, d?.doubles && !r.partnerName ? "Needs a partner" : null, r.note ? `“${r.note}”` : null].filter(Boolean).join(" · ") || "No notes"}
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: 6 }}>
-                        <button type="button" className="btn btn-sm btn-primary" disabled={!d} onClick={() => act("Approved entry", approveRequest(r.id), { detail: `${d?.code} · ${team}` })}>
+                        <button type="button" className="btn btn-sm btn-primary" disabled={!d} onClick={() => {
+                            act("Approved entry", approveRequest(r.id), { detail: `${d?.code} · ${team}` });
+                            alertPlayers({ kind: "approved", eventId: ev.id, userIds: [r.pvUserId] });
+                          }}>
                           Approve
                         </button>
                         <button type="button" className="btn btn-sm btn-ghost" onClick={() => act("Declined entry", declineRequest(r.id), { detail: team })}>

@@ -12,6 +12,7 @@ import {
   timeOf,
 } from "../../../../lib/competition/data";
 import { loadCompetition } from "../../../../lib/competition/load";
+import { youtubeEmbed } from "../../../../lib/competition/youtube";
 
 export default async function CourtView({ params }: { params: { court: string } }) {
   await loadCompetition();
@@ -32,6 +33,7 @@ export default async function CourtView({ params }: { params: { court: string } 
   }
 
   const [a, b] = currentGame(m);
+  const video = youtubeEmbed(court.youtube);
   const live = m.status === "live";
   const gameCols = Math.max(m.games.length, 1);
 
@@ -41,8 +43,20 @@ export default async function CourtView({ params }: { params: { court: string } 
       <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "10px 0 14px", flexWrap: "wrap" }}>
         <h1 className="page-title">{court.name}</h1>
         <StatusPill m={m} />
-        {m.streaming && <span className="cp-pill">▶ YouTube</span>}
+        {(m.streaming || video) && <span className="cp-pill">▶ YouTube</span>}
       </div>
+
+      {video && (
+        <div style={{ position: "relative", paddingTop: "56.25%", borderRadius: 14, overflow: "hidden", border: "1px solid var(--line)", marginBottom: 14, background: "#000" }}>
+          <iframe
+            src={video}
+            title={`${court.name} live stream`}
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }}
+          />
+        </div>
+      )}
 
       <section className="cp-hero" style={{ textAlign: "center" }}>
         <div className="cp-mono">

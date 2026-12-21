@@ -143,7 +143,7 @@ export function SampleDataNote() {
   if (isLiveData()) return null;
   return (
     <p className="cp-mono" style={{ marginTop: 28, color: "var(--text-dim)" }}>
-      Sample data · 88 Winter Open · live data switches on when the competition tables are added to Supabase
+      Sample data · 88 Winter Open · real results show here once the club publishes its first event
     </p>
   );
 }
