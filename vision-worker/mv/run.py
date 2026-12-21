@@ -15,7 +15,7 @@ import numpy as np
 from . import __version__
 from .analyze import run_pass1
 from .court import Court
-from .events import ball_activity, classify_shots, clean_ball, detect_events, drop_resting_ball, rallies_from_hits
+from .events import ball_activity, classify_shots, clean_ball, detect_events, pick_ball, rallies_from_hits
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
@@ -76,8 +76,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
             if o is not None:
                 yield pid, o
 
-    ball = clean_ball(p1.ball, info["width"])
-    ball = drop_resting_ball(ball, p1.proc_fps, players_at)
+    ball = clean_ball(pick_ball(p1.ball, players_at), info["width"])
     audio_times = None
     if info.get("has_audio"):
         from .audio import onsets  # noqa: WPS433

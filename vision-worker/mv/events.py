@@ -83,6 +83,29 @@ def audio_offset(cand_times, audio_times):
     return best[1]
 
 
+def _at_feet(players, x, y):
+    for _pid, o in players:
+        x1, y1, x2, y2 = o.box
+        w, h = x2 - x1, y2 - y1
+        if x1 - 0.15 * w <= x <= x2 + 0.15 * w and y1 + 0.75 * h <= y <= y2 + 0.08 * h:
+            return True
+    return False
+
+
+def pick_ball(cands_per_frame, players_at):
+    """Per frame, the most confident ball candidate that isn't at a player's feet
+    (neon shoes are the commonest false ball)."""
+    out = []
+    for k, cands in enumerate(cands_per_frame):
+        if not cands:
+            out.append(None)
+            continue
+        players = list(players_at(k))
+        pick = next((c for c in cands if not _at_feet(players, c[0], c[1])), None)
+        out.append(pick)
+    return out
+
+
 def drop_resting_ball(ball, fps, players_at, min_s=0.3):
     """Remove 'ball' points that sit at a player's feet for a while: bright shoes
     fooling the ball model, or a ball resting by the server."""
@@ -144,8 +167,13 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
             down_up[t] = v1[1] > 0 and v2[1] < 0  # falling, then rising in the image
     off = 0.05
     if has_audio:
-        peaks = np.nonzero(scores)[0] / fps
-        off = audio_offset(peaks, np.asarray(audio_times))
+        # calibrate only on turns in a player's hitting zone; bounces pull it off
+        zone = []
+        for k in np.nonzero(scores)[0]:
+            nb = _player_at(players_at, k, ball[k][0], ball[k][1])
+            if nb and not nb[3]:
+                zone.append(k / fps)
+        off = audio_offset(np.array(zone), np.asarray(audio_times))
     events = []
     min_sep = int(fps * 0.2)
     t = 0

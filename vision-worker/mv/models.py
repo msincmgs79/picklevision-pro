@@ -93,7 +93,7 @@ class PersonSegmenter:
 
 
 class BallDetector:
-    """Highest-confidence ball per frame.
+    """Up to 5 ball candidates per frame (best first); the pipeline picks one.
 
     Uses PickleVision v1 (models/best.pt, the same model the analysis backend
     uses today) through Ultralytics when BALL_MODEL points at it. Ultralytics is
@@ -123,18 +123,17 @@ class BallDetector:
 
     def __call__(self, frames_bgr: list[np.ndarray]):
         if self.model is None:
-            return [None] * len(frames_bgr)
+            return [[] for _ in frames_bgr]
         dev = 0 if DEVICE.startswith("cuda") else "cpu"
         results = self.model.predict(frames_bgr, imgsz=self.imgsz, conf=self.conf, device=dev, verbose=False)
         out = []
         for r in results:
-            best = None
+            cands = []
             for b in r.boxes:
                 x1, y1, x2, y2 = (float(v) for v in b.xyxy[0])
                 if (x2 - x1) * (y2 - y1) > self.max_area:
                     continue
-                c = float(b.conf[0])
-                if best is None or c > best[2]:
-                    best = ((x1 + x2) / 2, (y1 + y2) / 2, c)
-            out.append(best)
+                cands.append(((x1 + x2) / 2, (y1 + y2) / 2, float(b.conf[0])))
+            cands.sort(key=lambda c: -c[2])
+            out.append(cands[:5])  # several candidates: bright shoes can outscore the real ball
         return out

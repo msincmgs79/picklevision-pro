@@ -55,7 +55,7 @@ class Pass1:
     height: int
     obs: list            # list[Obs]
     tracks: dict         # tid -> TrackInfo
-    ball: list           # per processed frame: (x, y, conf) | None
+    ball: list           # per processed frame: list of (x, y, conf) candidates, best first
     seg_name: str
     ball_name: str
 
@@ -125,7 +125,7 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
         if not buf:
             return
         frames = [f for _, f in buf]
-        balls = ball_det(frames) if ball_det.available else [None] * len(frames)
+        balls = ball_det(frames) if ball_det.available else [[] for _ in frames]
         ball.extend(balls)
         seg_idx = [i for i, (k, _) in enumerate(buf) if k % seg_every == 0]
         if seg_idx:
