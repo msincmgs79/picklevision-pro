@@ -83,14 +83,14 @@ export default function CompeteHome() {
         <Link href="/compete/score">
           <span className="cp-quick-icon">◉</span>
           <span className="cp-quick-title">Score a match</span>
-          <span className="cp-quick-sub">Enter the court code from the TD</span>
+          <span className="cp-quick-sub">Enter the code from the desk</span>
         </Link>
-        <Link href="/compete/club">
+        <Link href="/admin">
           <span className="cp-quick-icon">▦</span>
-          <span className="cp-quick-title">Run the event</span>
-          <span className="cp-quick-sub">Courts, queue, draws, check-in</span>
+          <span className="cp-quick-title">Director Desk</span>
+          <span className="cp-quick-sub">Staff sign-in: events, players, courts</span>
         </Link>
-        <Link href="/compete/club/screens">
+        <Link href="/admin/screens">
           <span className="cp-quick-icon">▭</span>
           <span className="cp-quick-title">Venue TVs &amp; stream</span>
           <span className="cp-quick-sub">Court boards and score overlays</span>

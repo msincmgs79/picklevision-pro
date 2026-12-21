@@ -6,8 +6,8 @@ import { useState } from "react";
 import { PageIntro } from "../../../components/competition/ui";
 import { getCourts, matchOnCourt, teamLabel } from "../../../lib/competition/data";
 
-// Referee entry. The TD hands each referee a court code (in production a
-// short-lived code tied to the match); here the code is the court number.
+// Referee entry. The Director Desk gives each called match a 6-digit code
+// (also as a QR). The court number still works for the sample data.
 export default function RefereeEntry() {
   const router = useRouter();
   const [code, setCode] = useState("");
@@ -20,17 +20,31 @@ export default function RefereeEntry() {
         className="card"
         onSubmit={(e) => {
           e.preventDefault();
-          if (code.trim()) router.push(`/score/${encodeURIComponent(code.trim())}`);
+          const c = code.trim();
+          if (!c) return;
+          // A 6-digit referee code from the Director Desk maps to its court.
+          // (Demo: looked up in this browser; with the database it is a server check.)
+          if (/^\d{6}$/.test(c)) {
+            try {
+              const desk = JSON.parse(localStorage.getItem("pv-desk-v1") || "null");
+              const m = desk?.matches?.find((x: { refCode?: string }) => x.refCode === c);
+              const court = desk?.courts?.find((x: { id: string }) => x.id === m?.courtId);
+              if (court) return router.push(`/score/${court.number}?code=${c}`);
+            } catch {
+              /* fall through */
+            }
+          }
+          router.push(`/score/${encodeURIComponent(c)}`);
         }}
       >
         <div className="cp-field">
-          <label htmlFor="court-code">Court code from the TD</label>
+          <label htmlFor="court-code">Referee code or court number</label>
           <input
             id="court-code"
             className="cp-input"
             inputMode="numeric"
             autoComplete="off"
-            placeholder="e.g. 1"
+            placeholder="e.g. 404444 or 1"
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />

@@ -32,10 +32,14 @@ platform from the page mockups fits into the existing app.
    (`AppChrome.tsx`). A referee needs two huge buttons; a TV needs no menu; an
    overlay must be transparent.
 
-5. **Role-aware, not role-separated.** One account, one app. Staff tools live
-   under `/compete/club` (Event dashboard · TVs & stream · Club settings).
-   Until `club_members` exists they are visible in demo mode; then they show
-   only to owner / admin / TD roles.
+5. **Separate staff door, same accounts.** Staff tools live in the Director
+   Desk at `/admin`, with its own sign-in page (`/admin/login`, invite only)
+   and its own menu. Fans and subscribers never see it; every Competition page
+   stays open with no login. `src/app/admin/(desk)/layout.tsx` checks the
+   role on every Desk page (`src/lib/competition/desk/access.ts`). Until
+   `club_members` exists, any signed-in user gets the Desk in demo mode
+   (sample data in their own browser). Referees score with a 6-digit code or
+   QR per match, no account. Schema: `supabase/competition_admin.sql`.
 
 6. **PickleVision is woven in, not bolted on.** Player profiles show
    PickleVision analysis and link to Ratings, Trends and highlight clips; the
@@ -57,9 +61,13 @@ platform from the page mockups fits into the existing app.
 | `/compete/players/[id]` | Player profile | Everyone |
 | `/compete/score` | Sign-in "Refereeing today?" | Referee |
 | `/score/[court]` | Referee scoring, full screen | Referee |
-| `/compete/club` | Admin dashboard | TD, owner |
-| `/compete/club/screens` | TV + overlay links | Venue tech |
-| `/compete/club/settings` | Club settings / white label | Owner |
+| `/admin/login` | Director Desk sign-in (invite only) | Staff |
+| `/admin` | Director Desk: Today (needs you now, courts, up next) | Owner, admin, TD, desk |
+| `/admin/events/[id]/…` | Event steps: setup, players, draws, schedule, run (Court Board), results | TD, owner (desk: run) |
+| `/admin/players` (+ `/import`) | Club player list, CSV / paste import | TD, owner |
+| `/admin/screens` | TV pairing, what each TV shows, streams, overlay links | TD, owner |
+| `/admin/staff` | Invite staff, roles, activity log | Owner, admin |
+| `/admin/settings` | Club, branding, courts, cameras, YouTube | Owner, admin |
 | `/tv/courts` | Venue TV – live courts | TV kiosk |
 | `/tv/results` | Venue TV – session results | TV kiosk |
 | `/overlay/[court]` | YouTube stream overlay | OBS browser source |
