@@ -47,7 +47,8 @@ RUN test "$(grep -c 'if not ROBOFLOW_API_KEY:' main.py)" = "2" \
 # script exits non-zero if the code it targets has changed, failing the build.
 COPY --from=kit patches/ /tmp/patches/
 RUN python /tmp/patches/player_slots_track.py main.py \
- && python /tmp/patches/rating_anchor.py main.py
+ && python /tmp/patches/rating_anchor.py main.py \
+ && python /tmp/patches/sync_handlers.py main.py
 
 # Pre-download the stock person model so first request isn't slow / offline-safe.
 RUN python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')" && test -f /app/yolo11n.pt
