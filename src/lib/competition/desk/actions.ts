@@ -1,7 +1,7 @@
 // State updaters for the Director Desk. Each returns a new DeskState and is
 // passed to `act()` from store.tsx, which logs it and offers Undo.
-import { advanceWinner, buildSchedule, generateDraw, refCode, uid } from "./engine";
-import type { DeskDivision, DeskEvent, DeskMatch, DeskPlayer, DeskState, Entry, StaffRole } from "./types";
+import { advanceWinner, buildSchedule, generateDraw, refCode, shortCode, uid } from "./engine";
+import type { DeskDivision, DeskEvent, DeskMatch, DeskPlayer, DeskState, Entry, EntryRequest, StaffRole } from "./types";
 
 type U = (s: DeskState) => DeskState;
 
@@ -56,7 +56,10 @@ export const moveMatch = (matchId: string, courtId: string, startsAt?: string): 
 // ---------- Events ----------
 
 export const saveEvent = (ev: DeskEvent): U => (s) =>
-  s.events.some((e) => e.id === ev.id) ? mapEvent(ev.id, () => ev)(s) : { ...s, events: [ev, ...s.events] };
+  s.events.some((e) => e.id === ev.id)
+    ? // The entry code is changed only by setEntryCode, so a settings autosave never undoes it.
+      mapEvent(ev.id, (cur) => ({ ...ev, entryCode: cur.entryCode, entryCodeOn: cur.entryCodeOn }))(s)
+    : { ...s, events: [ev, ...s.events] };
 
 export const copyEvent = (id: string): U => (s) => {
   const src = s.events.find((e) => e.id === id);
@@ -68,6 +71,8 @@ export const copyEvent = (id: string): U => (s) => {
     status: "draft",
     drawsPublished: [],
     schedulePublished: false,
+    entryCode: undefined,
+    entryCodeOn: false,
     divisions: src.divisions.map((d) => ({ ...d, id: uid("div") })),
   };
   return { ...s, events: [copy, ...s.events] };
@@ -84,13 +89,67 @@ export const setEventStatus = (id: string, status: DeskEvent["status"]): U => ma
 
 // ---------- Players and entries ----------
 
+/** Give every player a personal claim code if they don't have one. */
+const withClaimCodes = (players: DeskPlayer[]) => players.map((p) => (p.claimCode ? p : { ...p, claimCode: shortCode() }));
+
 export const addPlayers = (players: DeskPlayer[], entries: Entry[]): U => (s) => ({
   ...s,
-  players: [...s.players, ...players.filter((p) => !s.players.some((x) => x.id === p.id))],
+  players: withClaimCodes([...s.players, ...players.filter((p) => !s.players.some((x) => x.id === p.id))]),
   entries: [...s.entries, ...entries],
 });
 
-export const updatePlayer = (p: DeskPlayer): U => (s) => ({ ...s, players: s.players.map((x) => (x.id === p.id ? p : x)) });
+export const newClaimCode = (playerId: string, code = shortCode()): U => (s) => ({
+  ...s,
+  players: s.players.map((p) => (p.id === playerId ? { ...p, claimCode: code } : p)),
+});
+
+export const unlinkPlayer = (playerId: string): U => (s) => ({
+  ...s,
+  players: s.players.map((p) => (p.id === playerId ? { ...p, pvUserId: undefined, claimCode: shortCode() } : p)),
+});
+
+// ---------- Entry code (players enter themselves) ----------
+
+export const setEntryCode = (eventId: string, on: boolean, fresh = false): U =>
+  mapEvent(eventId, (e) => ({ ...e, entryCodeOn: on, entryCode: fresh || !e.entryCode ? shortCode() : e.entryCode }));
+
+/** Accept a player's request: find or make the players, then add the entry. */
+export const approveRequest = (reqId: string): U => (s) => {
+  const r = (s.requests ?? []).find((x) => x.id === reqId);
+  if (!r) return s;
+  const players = [...s.players];
+  const find = (name: string, email?: string, pvUserId?: string, dupr?: number) => {
+    const em = email?.trim().toLowerCase();
+    let p =
+      (pvUserId && players.find((x) => x.pvUserId === pvUserId)) ||
+      (em && players.find((x) => x.email?.toLowerCase() === em)) ||
+      players.find((x) => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+    if (p) {
+      const upd = { ...p, pvUserId: p.pvUserId || pvUserId, email: p.email || em, dupr: p.dupr ?? dupr };
+      players[players.indexOf(p)] = upd;
+      return upd;
+    }
+    p = { id: uid("pl"), name: name.trim(), email: em, pvUserId, dupr };
+    players.push(p);
+    return p;
+  };
+  const a = find(r.name, r.email, r.pvUserId, r.dupr);
+  const b = r.partnerName?.trim() ? find(r.partnerName, r.partnerEmail, undefined, r.partnerDupr) : undefined;
+  const entry: Entry = { id: uid("en"), eventId: r.eventId, divisionId: r.divisionId, playerIds: [a.id, ...(b ? [b.id] : [])], paid: false, checkedIn: false };
+  return { ...s, players: withClaimCodes(players), entries: [...s.entries, entry], requests: (s.requests ?? []).filter((x) => x.id !== reqId) };
+};
+
+export const declineRequest = (reqId: string): U => (s) => ({ ...s, requests: (s.requests ?? []).filter((x) => x.id !== reqId) });
+
+/** Demo mode only: what the SQL function request_entry does in live mode. */
+export const addRequest = (r: EntryRequest): U => (s) => ({ ...s, requests: [...(s.requests ?? []), r] });
+
+// Account link and claim code change only through their own actions, so saving
+// the edit form never undoes a link a player made a moment ago.
+export const updatePlayer = (p: DeskPlayer): U => (s) => ({
+  ...s,
+  players: s.players.map((x) => (x.id === p.id ? { ...p, pvUserId: x.pvUserId, claimCode: x.claimCode } : x)),
+});
 
 export const mergePlayers = (keepId: string, dropId: string): U => (s) => ({
   ...s,

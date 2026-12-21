@@ -42,6 +42,7 @@ export default async function CompeteHome() {
           <Link href="/compete/live" className="btn btn-primary">Watch live courts</Link>
           <Link href="/compete/draws" className="btn">Draws</Link>
           <Link href="/compete/schedule" className="btn">Order of play</Link>
+          <Link href="/compete/join" className="btn">Enter with a code</Link>
         </div>
       </section>
 
@@ -88,8 +89,13 @@ export default async function CompeteHome() {
         </>
       )}
 
-      <SectionHead title="For referees, organisers and venues" />
+      <SectionHead title="For players, referees, organisers and venues" />
       <div className="cp-quick">
+        <Link href="/compete/join">
+          <span className="cp-quick-icon">✚</span>
+          <span className="cp-quick-title">Enter a competition</span>
+          <span className="cp-quick-sub">Type the entry code from the club</span>
+        </Link>
         <Link href="/compete/score">
           <span className="cp-quick-icon">◉</span>
           <span className="cp-quick-title">Score a match</span>

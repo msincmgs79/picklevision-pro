@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { useDesk } from "../../lib/competition/desk/store";
 import { entryLabel, STEPS, stepStatus } from "../../lib/competition/desk/engine";
-import { callToCourt, correctScore, newRefCode, recordForfeit, setScorer } from "../../lib/competition/desk/actions";
+import { callToCourt, correctScore, invitePlayers, newRefCode, recordForfeit, setScorer } from "../../lib/competition/desk/actions";
 import type { DeskEvent, DeskMatch } from "../../lib/competition/desk/types";
 
 export const timeOf = (iso: string) => (iso ? iso.slice(11, 16) : "—");
@@ -115,7 +115,7 @@ export function Modal({ title, sub, onClose, children, foot }: { title: string; 
   );
 }
 
-function QR({ text }: { text: string }) {
+export function QR({ text }: { text: string }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     QRCode.toDataURL(text, { margin: 1, width: 300 }).then(setSrc).catch(() => setSrc(""));
@@ -339,4 +339,31 @@ export function CallButton({ match, small }: { match: DeskMatch; small?: boolean
       )}
     </>
   );
+}
+
+/**
+ * Invites players to PickleVision so their results link to their account.
+ * Live mode sends real invite emails; players are linked automatically when
+ * they sign in with the email the club has for them.
+ */
+export function useInvitePlayers() {
+  const { state, act, live, clubId, notify } = useDesk();
+  return async (ids: string[]) => {
+    const players = state.players.filter((p) => ids.includes(p.id) && p.email);
+    const noEmail = ids.length - players.length;
+    if (!players.length) return notify("Add an email for these players first. The email is how their account gets linked.");
+    if (live) {
+      const res = await fetch("/api/admin/players", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clubId, emails: players.map((p) => p.email) }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) return notify(j.error || "Could not send invites.");
+    }
+    act("Sent invites", invitePlayers(players.map((p) => p.id)), {
+      detail: `${players.length} players${noEmail ? ` · ${noEmail} skipped (no email)` : ""}. They link automatically when they sign in.`,
+      noUndo: live,
+    });
+  };
 }

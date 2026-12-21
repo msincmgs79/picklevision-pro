@@ -37,6 +37,9 @@ export type DeskEvent = {
   firstStart: string; // "08:30"
   slotMinutes: number;
   restMinutes: number;
+  /** Players enter themselves with this code (6 chars, shown as ABC-DEF). */
+  entryCode?: string;
+  entryCodeOn?: boolean;
 };
 
 export type DeskPlayer = {
@@ -50,6 +53,8 @@ export type DeskPlayer = {
   /** Linked PickleVision account, if the player has claimed their profile. */
   pvUserId?: string;
   invited?: boolean;
+  /** Personal code that links a PickleVision account to this player. */
+  claimCode?: string;
 };
 
 /** One team (or singles player) entered in one division. */
@@ -125,4 +130,21 @@ export type DeskState = {
   audit: AuditEntry[];
   settings: ClubSettings;
   dismissed: string[];
+  /** Entries players asked for with the event entry code, waiting for the director. */
+  requests?: EntryRequest[];
+};
+
+export type EntryRequest = {
+  id: string;
+  eventId: string;
+  divisionId: string;
+  at: string; // ISO
+  pvUserId: string;
+  name: string;
+  email?: string;
+  dupr?: number;
+  partnerName?: string;
+  partnerEmail?: string;
+  partnerDupr?: number;
+  note?: string;
 };

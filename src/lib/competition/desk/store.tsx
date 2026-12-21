@@ -14,7 +14,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DESK_VERSION, seedState } from "./seed";
 import type { DeskState } from "./types";
-import { uid } from "./engine";
+import { shortCode, uid } from "./engine";
 import { toPublic } from "../publicState";
 import { createClient } from "../../supabase/client";
 import { isSupabaseConfigured } from "../../supabase/config";
@@ -58,6 +58,7 @@ export function starterState(): DeskState {
     staff: [],
     screens: [],
     audit: [],
+    requests: [],
     courts: s.courts.map(({ id, number, name, hasCamera }) => ({ id, number, name, hasCamera })),
   };
 }
@@ -273,8 +274,8 @@ export function DeskProvider({
           "Loaded sample event",
           (s) => ({
             ...s,
-            events: [...s.events.filter((e) => !sample.events.some((x) => x.id === e.id)), ...sample.events.map((e) => ({ ...e, name: `${e.name} (sample)` }))],
-            players: [...s.players.filter((p) => !sample.players.some((x) => x.id === p.id)), ...sample.players],
+            events: [...s.events.filter((e) => !sample.events.some((x) => x.id === e.id)), ...sample.events.map((e) => ({ ...e, name: `${e.name} (sample)`, entryCode: shortCode(), entryCodeOn: false }))],
+            players: [...s.players.filter((p) => !sample.players.some((x) => x.id === p.id)), ...sample.players.map((p) => ({ ...p, claimCode: shortCode() }))],
             entries: [...s.entries.filter((e) => !sample.entries.some((x) => x.id === e.id)), ...sample.entries],
             matches: [...s.matches.filter((m) => !sample.matches.some((x) => x.id === m.id)), ...sample.matches],
             courts: s.courts.length ? s.courts : sample.courts,

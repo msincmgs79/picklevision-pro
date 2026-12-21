@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useDesk } from "../../../../lib/competition/desk/store";
-import { invitePlayers, mergePlayers, updatePlayer } from "../../../../lib/competition/desk/actions";
-import { DeskHead, Modal } from "../../../../components/desk/ui";
+import { mergePlayers, newClaimCode, unlinkPlayer, updatePlayer } from "../../../../lib/competition/desk/actions";
+import { DeskHead, Modal, useInvitePlayers } from "../../../../components/desk/ui";
+import { showCode, shortCode } from "../../../../lib/competition/desk/engine";
 import type { DeskPlayer } from "../../../../lib/competition/desk/types";
 
 // Club-wide player list: everyone who has entered any event.
@@ -21,17 +22,18 @@ export default function Players() {
   // Likely duplicates: same surname and first initial.
   const key = (p: DeskPlayer) => `${p.name[0]}|${p.name.split(" ").slice(-1)[0]}`.toLowerCase();
   const dupes = state.players.filter((p) => state.players.some((o) => o.id !== p.id && key(o) === key(p)));
-  const unclaimed = state.players.filter((p) => !p.pvUserId && !p.invited);
+  const unclaimed = state.players.filter((p) => !p.pvUserId && !p.invited && p.email);
+  const invite = useInvitePlayers();
 
   return (
     <div>
       <DeskHead
         eyebrow="Players"
         title={`${state.players.length} players`}
-        sub="Everyone who has played at your club. Linked players see their results next to their AI analysis."
+        sub="Everyone who has played at your club. Players link their PickleVision account by signing in with the email you have, or by typing their claim code at Compete → Enter with a code."
         right={
           <>
-            <button type="button" className="btn" disabled={!unclaimed.length} onClick={() => act("Sent invites", invitePlayers(unclaimed.map((p) => p.id)), { detail: `${unclaimed.length} players` })}>
+            <button type="button" className="btn" disabled={!unclaimed.length} onClick={() => invite(unclaimed.map((p) => p.id))}>
               Invite {unclaimed.length} to PickleVision
             </button>
             <Link href="/admin/players/import" className="btn btn-primary">Import players</Link>
@@ -67,7 +69,10 @@ export default function Players() {
                 <td style={{ fontVariantNumeric: "tabular-nums" }}>{p.dupr?.toFixed(2) ?? "—"}{p.duprId ? <div className="cp-mono">{p.duprId}</div> : null}</td>
                 <td className="muted" style={{ fontSize: 13 }}>{p.email ?? p.phone ?? "—"}</td>
                 <td>{events(p.id)}</td>
-                <td>{p.pvUserId ? <span className="cp-pill good">Linked</span> : p.invited ? <span className="cp-pill">Invited</span> : <span className="muted">—</span>}</td>
+                <td>
+                  {p.pvUserId ? <span className="cp-pill good">Linked</span> : p.invited ? <span className="cp-pill">Invited</span> : <span className="muted">Not yet</span>}
+                  {!p.pvUserId && p.claimCode && <div className="dk-code muted" title="Personal claim code">{showCode(p.claimCode)}</div>}
+                </td>
                 <td style={{ textAlign: "right" }}>
                   <button type="button" className="btn btn-sm" onClick={() => setEdit(p)}>Edit</button>
                 </td>
@@ -113,6 +118,42 @@ export default function Players() {
             <div className="cp-field">
               <label htmlFor="p-dupr">DUPR rating</label>
               <input id="p-dupr" className="cp-input" inputMode="decimal" value={edit.dupr ?? ""} onChange={(e) => setEdit({ ...edit, dupr: parseFloat(e.target.value) || undefined })} />
+            </div>
+            <div className="cp-field">
+              <label>PickleVision account</label>
+              {edit.pvUserId ? (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="cp-pill good">Linked</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      act("Unlinked account", unlinkPlayer(edit.id), { detail: edit.name });
+                      setEdit({ ...edit, pvUserId: undefined });
+                    }}
+                  >
+                    Unlink (wrong person)
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span className="dk-bigcode" style={{ fontSize: 20, margin: 0 }}>{showCode(edit.claimCode) || "—"}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      const code = shortCode();
+                      act("New claim code", newClaimCode(edit.id, code), { detail: `${edit.name} · the old code stops working` });
+                      setEdit({ ...edit, claimCode: code });
+                    }}
+                  >
+                    New code
+                  </button>
+                  <span className="muted" style={{ fontSize: 13, flexBasis: "100%" }}>
+                    Give this to the player. They sign in to PickleVision, open Compete → Enter with a code, and type it to link their account.
+                  </span>
+                </div>
+              )}
             </div>
             <div className="cp-field">
               <label htmlFor="p-merge">Merge a duplicate into this player</label>

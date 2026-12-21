@@ -3,7 +3,7 @@
 import * as S from "../sampleData";
 import type { DeskEvent, DeskMatch, DeskPlayer, DeskState, Entry } from "./types";
 
-export const DESK_VERSION = 1;
+export const DESK_VERSION = 2;
 
 const winterOpen: DeskEvent = {
   id: S.event.id,
@@ -42,6 +42,8 @@ const newYearLadder: DeskEvent = {
   firstStart: "18:00",
   slotMinutes: 20,
   restMinutes: 10,
+  entryCode: "NYL88K",
+  entryCodeOn: true,
 };
 
 const autumnClassic: DeskEvent = {
@@ -71,6 +73,9 @@ S.matches.forEach((m) => {
 
 const NOT_HERE = new Set(["chen-kim"]);
 
+// Fixed sample codes so screenshots and tests are repeatable.
+const claimCodeFor = (id: string) => (id.toUpperCase().replace(/[^A-Z]/g, "").replace(/[IOL]/g, "X") + "ZZZZZZ").slice(0, 4) + "77";
+
 export function seedState(): DeskState {
   const players: DeskPlayer[] = S.players.map((p) => ({
     id: p.id,
@@ -78,6 +83,7 @@ export function seedState(): DeskState {
     dupr: p.dupr,
     duprId: p.id === "lee" ? "DUPR-7KX42" : undefined,
     pvUserId: p.pvUserId,
+    claimCode: claimCodeFor(p.id),
     gender: ["nakamura", "suzuki", "wichai", "ito", "chen", "araya", "reyes", "sato"].includes(p.id) ? "F" : "M",
   }));
   const entries: Entry[] = S.teams
@@ -119,6 +125,20 @@ export function seedState(): DeskState {
       { id: "tv1", name: "Lobby TV", pairCode: "LQ7-2KD", shows: "show", online: true },
       { id: "tv2", name: "Bar TV", pairCode: "BR4-9XT", shows: "courts", online: false },
       { id: "tv3", name: "Court 1 side", pairCode: "C19-3MM", shows: "court", court: 1, online: true },
+    ],
+    requests: [
+      {
+        id: "rq-1",
+        eventId: newYearLadder.id,
+        divisionId: newYearLadder.divisions[0].id,
+        at: "2026-12-20T19:12:00+07:00",
+        pvUserId: "sample-user-dao",
+        name: "Dao Rattana",
+        email: "dao@player.example",
+        dupr: 3.42,
+        partnerName: "Kit Somsak",
+        note: "Can only play after 10am",
+      },
     ],
     audit: [
       { id: "a1", at: "2026-12-20T08:05:00+07:00", who: "Ploy", what: "Published draw", detail: "MD 3.5" },

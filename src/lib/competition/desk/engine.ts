@@ -6,6 +6,15 @@ export const uid = (prefix = "id") => `${prefix}-${Math.random().toString(36).sl
 
 export const refCode = () => String(Math.floor(100000 + Math.random() * 900000));
 
+// No 0/O, 1/I/L, so codes read cleanly off a poster or a phone.
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+/** 6-character code for event entry and player claim codes. */
+export const shortCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+/** "ABCDEF" -> "ABC-DEF" for display. */
+export const showCode = (c?: string) => (c ? `${c.slice(0, 3)}-${c.slice(3)}` : "");
+/** What a person typed -> stored form. */
+export const cleanCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
 // ---------- Labels ----------
 
 const surnameOf = (name: string) => name.trim().split(/\s+/).slice(-1)[0] ?? name;

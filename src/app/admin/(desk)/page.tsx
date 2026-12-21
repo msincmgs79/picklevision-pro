@@ -70,6 +70,22 @@ export default function Today() {
       ),
     })
   );
+  const reqs = state.requests ?? [];
+  if (reqs.length) {
+    const evId = reqs[0].eventId;
+    needs.push({
+      key: `requests-${reqs.map((r) => r.id).join()}`,
+      tone: "warn",
+      icon: "✚",
+      title: `${reqs.length} ${reqs.length === 1 ? "entry" : "entries"} to approve`,
+      sub: "Players entered themselves with an entry code.",
+      action: (
+        <Link href={`/admin/events/${evId}/players`} className="btn btn-sm">
+          Review
+        </Link>
+      ),
+    });
+  }
   const absent = entries.filter((e) => !e.checkedIn && ms.some((m) => m.status !== "final" && (m.teamA === e.id || m.teamB === e.id)));
   if (absent.length)
     needs.push({

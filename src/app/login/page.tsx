@@ -16,6 +16,12 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ type: "error" | "ok"; text: string } | null>(null);
 
+  // Where to go after signing in, e.g. /compete/join?code=… Only same-site paths.
+  function nextPath() {
+    const n = new URLSearchParams(window.location.search).get("next") || "";
+    return n.startsWith("/") && !n.startsWith("//") ? n : "/matches";
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
@@ -33,16 +39,16 @@ export default function LoginPage() {
         const { error } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${location.origin}/auth/callback` },
+          options: { emailRedirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(nextPath())}` },
         });
         if (error) throw error;
         setMsg({ type: "ok", text: "Account created. If email confirmation is on, check your inbox — otherwise you're in." });
         const { data } = await supabase.auth.getSession();
-        if (data.session) router.push("/matches");
+        if (data.session) router.push(nextPath());
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        router.push("/matches");
+        router.push(nextPath());
         router.refresh();
       }
     } catch (err: any) {
