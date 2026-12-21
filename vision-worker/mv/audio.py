@@ -47,8 +47,8 @@ def onsets(path: str, duration: float | None = None):
 
     bg = median_filter(e, size=41, mode="nearest")
     strength = np.maximum(0.0, e - bg)
-    med = np.median(strength)
-    mad = np.median(np.abs(strength - med)) + 1e-6
-    thr = max(0.6, med + 6 * mad)
+    # Measured on two hand-marked clips: a fixed 0.6 (4x energy rise) is best;
+    # a MAD-based threshold collapses to 0 because most frames are quiet.
+    thr = float(__import__("os").getenv("AUDIO_ONSET_THR", "0.6"))
     peaks, props = find_peaks(strength, height=thr, distance=int(0.12 * SR / HOP))
     return peaks * HOP / SR, props["peak_heights"]

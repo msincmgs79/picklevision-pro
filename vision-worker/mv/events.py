@@ -59,11 +59,59 @@ def _player_at(players_at, k, x, y):
     return best
 
 
-def _near(times, t, before=0.2, after=0.08):
+def _near(times, t, before=0.12, after=0.12):
+    """Is there a sound within [t - after, t + before]? (t already includes the A/V offset)"""
     if times is None or len(times) == 0:
         return False
     i = np.searchsorted(times, t - after)
     return i < len(times) and times[i] <= t + before
+
+
+def audio_offset(cand_times, audio_times):
+    """Sound-vs-picture lag (s): the shift that lines up most ball turns with sounds.
+    Cameras differ (we've seen 0 to 0.1 s), so measure it per video."""
+    if len(cand_times) < 5 or len(audio_times) < 5:
+        return 0.05
+    best = (0, 0.05)
+    for off in np.arange(-0.15, 0.25, 0.01):
+        sh = cand_times + off
+        idx = np.clip(np.searchsorted(audio_times, sh), 1, len(audio_times) - 1)
+        d = np.minimum(np.abs(audio_times[idx] - sh), np.abs(audio_times[idx - 1] - sh))
+        m = int((d < 0.04).sum())
+        if m > best[0]:
+            best = (m, float(off))
+    return best[1]
+
+
+def drop_resting_ball(ball, fps, players_at, min_s=0.3):
+    """Remove 'ball' points that sit at a player's feet for a while: bright shoes
+    fooling the ball model, or a ball resting by the server."""
+    n = len(ball)
+    at_feet = np.zeros(n, bool)
+    for k in range(n):
+        if np.isnan(ball[k]).any():
+            continue
+        x, y = ball[k]
+        for _pid, o in players_at(k):
+            x1, y1, x2, y2 = o.box
+            w, h = x2 - x1, y2 - y1
+            if x1 - 0.15 * w <= x <= x2 + 0.15 * w and y1 + 0.75 * h <= y <= y2 + 0.08 * h:
+                at_feet[k] = True
+                break
+    run = int(fps * min_s)
+    k = 0
+    out = ball.copy()
+    while k < n:
+        if at_feet[k]:
+            j = k
+            while j < n and (at_feet[j] or np.isnan(ball[j]).any()) and j - k < fps * 60:
+                j += 1
+            if j - k >= run:
+                out[k:j] = np.nan
+            k = j
+        else:
+            k += 1
+    return out
 
 
 def detect_events(ball, fps, W, players_at, court, audio_times=None):
@@ -94,6 +142,10 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
         if cos < 0.55:  # > ~57 degree turn
             scores[t] = 1 - cos
             down_up[t] = v1[1] > 0 and v2[1] < 0  # falling, then rising in the image
+    off = 0.05
+    if has_audio:
+        peaks = np.nonzero(scores)[0] / fps
+        off = audio_offset(peaks, np.asarray(audio_times))
     events = []
     min_sep = int(fps * 0.2)
     t = 0
@@ -103,7 +155,7 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
             x, y = ball[j]
             near = _player_at(players_at, j, x, y)
             tj = j / fps
-            sound = _near(audio_times, tj) if has_audio else None
+            sound = _near(audio_times, tj + off) if has_audio else None
             is_hit = False
             if near and not (near[3] and down_up[j]):
                 is_hit = sound if has_audio else scores[j] > 0.9
@@ -121,7 +173,7 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
     if has_audio:
         taken = np.array(sorted(e["k"] for e in events if e["kind"] == "hit"))
         for ta in audio_times:
-            k = int(round((ta - 0.05) * fps))
+            k = int(round((ta - off) * fps))
             if k < 0 or k >= n:
                 continue
             if len(taken) and np.min(np.abs(taken - k)) < fps * 0.25:
@@ -137,6 +189,8 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
                 events.append({"k": kk, "kind": "hit", "player": near[1], "o": near[2], "x": float(x), "y": float(y)})
                 taken = np.sort(np.append(taken, kk))
         events.sort(key=lambda e: e["k"])
+    for e in events:
+        e["avOffset"] = round(off, 3)
     return events
 
 
@@ -162,7 +216,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     attached to the rally they fall in. In pickleball the ball crosses the net
     between hits, so a run of same-team hits at the start of a rally is the
     server bouncing the ball: the rally starts at the last of them (the serve).
-    Inside a rally, a same-team repeat within 0.8 s is treated as one hit.
+    Inside a rally, a same-team repeat within 0.8 s is treated as one hit (the first).
     """
     team_of = team_of or {}
     segs = []
@@ -204,8 +258,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
         clean = []
         for h in rh:
             if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
-                clean[-1] = h
-                continue
+                continue  # keep the first: the later one is usually the bounce after it
             clean.append(h)
         start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
         end_k = min(b, clean[-1]["k"] + int(fps * 2.0)) if clean else b

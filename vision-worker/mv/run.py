@@ -15,7 +15,7 @@ import numpy as np
 from . import __version__
 from .analyze import run_pass1
 from .court import Court
-from .events import ball_activity, classify_shots, clean_ball, detect_events, rallies_from_hits
+from .events import ball_activity, classify_shots, clean_ball, detect_events, drop_resting_ball, rallies_from_hits
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
@@ -77,6 +77,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
                 yield pid, o
 
     ball = clean_ball(p1.ball, info["width"])
+    ball = drop_resting_ball(ball, p1.proc_fps, players_at)
     audio_times = None
     if info.get("has_audio"):
         from .audio import onsets  # noqa: WPS433
@@ -105,6 +106,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "ballModel": p1.ball_name,
         "procFps": round(p1.proc_fps, 3),
         "audioOnsets": int(len(audio_times)) if audio_times is not None else None,
+        "avOffset": events[0].get("avOffset") if events else None,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
