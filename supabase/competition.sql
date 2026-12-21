@@ -1,3 +1,8 @@
+-- DO NOT RUN on the live PickleVision database: it already has a `matches`
+-- table (uploaded videos) that this file would change. Use
+-- director_desk_base.sql + desk_live.sql instead. Kept for a future
+-- separate competition database.
+
 -- Competition platform schema (clubs, events, draws, courts, referee scoring).
 -- NOT YET APPLIED. Run in the Supabase SQL editor when the Competition pages
 -- move from sample data to live data. Every row carries club_id so one

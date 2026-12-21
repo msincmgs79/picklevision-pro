@@ -1,5 +1,5 @@
--- Director Desk live data. Run THIRD, after competition.sql and
--- competition_admin.sql, in the Supabase SQL editor.
+-- Director Desk live data. Run SECOND, after director_desk_base.sql,
+-- in the Supabase SQL editor.
 --
 -- The Desk saves each club's event data as one versioned document
 -- (desk_state, staff only) plus a public copy without private details
