@@ -15,7 +15,7 @@ import numpy as np
 from . import __version__
 from .analyze import run_pass1
 from .court import Court
-from .events import classify_shots, clean_ball, detect_events, rallies_from_hits
+from .events import ball_activity, classify_shots, clean_ball, detect_events, rallies_from_hits
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
@@ -80,7 +80,8 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     events = detect_events(ball, p1.proc_fps, info["width"], players_at, court) if p1.ball_name != "none" else []
     hits = [e for e in events if e["kind"] == "hit"]
     bounces = [e for e in events if e["kind"] == "bounce"]
-    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players})
+    activity = ball_activity(ball, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
+    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players}, activity)
     hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
     classify_shots(hits, ball, p1.proc_fps, court, info["height"])
     moves = {pid: movement(tr, p1.proc_fps) for pid, tr in tracks.items()}

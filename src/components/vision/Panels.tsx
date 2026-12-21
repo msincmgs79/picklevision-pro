@@ -30,7 +30,7 @@ export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; 
     <div className={`mv-card mv-rally ${inPlay ? "live" : "brk"}`}>
       <div className="num">{String(rally?.n ?? 0).padStart(2, "0")}</div>
       <div style={{ minWidth: 0 }}>
-        <div className="mv-sub" style={{ textTransform: "uppercase", letterSpacing: ".14em", fontSize: 10, fontWeight: 700 }}>Rally</div>
+        <div className="mv-sub" style={{ textTransform: "uppercase", letterSpacing: ".14em", fontSize: 10, fontWeight: 700 }}>Rally · beta</div>
         <div className="state">{inPlay ? "In play" : rally ? "Between points" : "Warm-up"}</div>
         <div className="mv-sub">
           {inPlay && rally ? `${fmtClock(t - rally.start)} · ${shotsSoFar.length} shot${shotsSoFar.length === 1 ? "" : "s"}` : next ? `Next rally in ${Math.max(0, next.start - t).toFixed(0)} s` : rally ? `${rally.shots} shots last rally` : ""}
@@ -287,7 +287,7 @@ export function ShotDNA({ tl, d, t }: { tl: VisionTimeline; d: Derived; t: numbe
   const tot = (k: "A" | "B") => counts[k].reduce((a, b) => a + b, 0);
   return (
     <div className="mv-card mv-dna">
-      <h3>Shot DNA</h3>
+      <h3>Shot DNA <span className="mv-chip" title="Shot types are early AI estimates">Beta</span></h3>
       <svg viewBox="0 0 200 184" width="100%" style={{ maxHeight: 200, display: "block" }}>
         {[0.33, 0.66, 1].map((f) => (
           <polygon key={f} points={types.map((_, i) => pt(i, f).join(",")).join(" ")} fill="none" stroke="#25304b" />

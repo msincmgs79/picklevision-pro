@@ -91,34 +91,86 @@ def detect_events(ball, fps, W, players_at, court):
     return events
 
 
-def rallies_from_hits(hits, fps, n_frames, team_of=None, max_gap_s=2.8, min_hits=2):
-    """Group hits into rallies.
+def ball_activity(ball, fps, W):
+    """Per-frame 0..1 'ball in play' score: share of the last ~1 s with a moving ball."""
+    n = len(ball)
+    ok = ~np.isnan(ball).any(1)
+    moving = np.zeros(n, bool)
+    lag = max(1, int(round(fps * 0.1)))
+    for t in range(lag, n):
+        if ok[t] and ok[t - lag]:
+            moving[t] = np.hypot(*(ball[t] - ball[t - lag])) > 0.004 * W * lag
+    win = max(3, int(fps))
+    return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
 
-    In pickleball the ball must cross the net between hits, so two hits in a row
-    by the same team can't both be real: before a serve that is the server
-    bouncing the ball (keep only the last one, the serve); inside a rally it is a
-    detection error (keep the later one).
+
+def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5):
+    """Find rallies.
+
+    Rallies come from ball activity (a moving ball tracked for a while), split
+    wherever the ball is lost or still for too long, so a missed hit can't drop
+    a point and a burst of false hits can't join two points. Hits are then
+    attached to the rally they fall in. In pickleball the ball crosses the net
+    between hits, so a run of same-team hits at the start of a rally is the
+    server bouncing the ball: the rally starts at the last of them (the serve).
+    Inside a rally, a same-team repeat within 0.8 s is treated as one hit.
     """
     team_of = team_of or {}
-    rallies, cur = [], []
-    for h in hits:
-        if cur and (h["k"] - cur[-1]["k"]) / fps > max_gap_s:
-            if len(cur) >= min_hits:
-                rallies.append(cur)
-            cur = []
-        if cur and team_of.get(h["player"]) is not None and team_of.get(h["player"]) == team_of.get(cur[-1]["player"]):
-            cur[-1] = h
-            continue
-        cur.append(h)
-    if len(cur) >= min_hits:
-        rallies.append(cur)
+    segs = []
+    if activity is not None and len(activity):
+        act = activity > 0.25
+        k = 0
+        n = len(act)
+        while k < n:
+            if act[k]:
+                j = k
+                while j < n and act[j]:
+                    j += 1
+                segs.append([k, j])
+                k = j
+            else:
+                k += 1
+        merged = []
+        for a, b in segs:
+            if merged and (a - merged[-1][1]) / fps < 1.0:
+                merged[-1][1] = b
+            else:
+                merged.append([a, b])
+        segs = [sg for sg in merged if (sg[1] - sg[0]) / fps >= min_len_s]
+    if not segs:  # no ball activity signal: fall back to hit timing alone
+        cur = None
+        for h in hits:
+            if cur is None or (h["k"] - cur[1]) / fps > max_gap_s:
+                cur = [h["k"], h["k"]]
+                segs.append(cur)
+            cur[1] = h["k"]
+        segs = [sg for sg in segs if sg[1] > sg[0]]
+
+    rallies = []
+    for a, b in segs:
+        rh = [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
+        # leading same-team run = pre-serve bounces: keep the last one as the serve
+        while len(rh) >= 2 and team_of.get(rh[0]["player"]) is not None and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"]):
+            rh.pop(0)
+        clean = []
+        for h in rh:
+            if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
+                clean[-1] = h
+                continue
+            clean.append(h)
+        start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
+        rallies.append((max(a - int(fps * 0.5), start_k), b, clean))
+
     out = []
-    for i, r in enumerate(rallies):
-        start = max(0.0, r[0]["k"] / fps - 0.6)
-        end = min(n_frames / fps, r[-1]["k"] / fps + 1.2)
-        out.append({"n": i + 1, "start": round(start, 2), "end": round(end, 2), "shots": len(r)})
-        for j, h in enumerate(r):
-            h["rally"] = i + 1
+    for i, (a, b, rh) in enumerate(rallies):
+        start = max(0.0, a / fps)
+        end = min(n_frames / fps, b / fps + 0.5)
+        if end - start < min_len_s:
+            continue
+        num = len(out) + 1
+        out.append({"n": num, "start": round(start, 2), "end": round(end, 2), "shots": len(rh)})
+        for j, h in enumerate(rh):
+            h["rally"] = num
             h["idx"] = j
     return out
 
