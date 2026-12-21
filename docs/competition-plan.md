@@ -40,6 +40,9 @@ platform from the page mockups fits into the existing app.
    `club_members` exists, any signed-in user gets the Desk in demo mode
    (sample data in their own browser). Referees score with a 6-digit code or
    QR per match, no account. Schema: `supabase/competition_admin.sql`.
+   Super admins (the platform owner) always get full rights at every club:
+   set `SUPER_ADMIN_EMAILS` on Vercel (server-only) and add a row to
+   `platform_admins` once the SQL is applied.
 
 6. **PickleVision is woven in, not bolted on.** Player profiles show
    PickleVision analysis and link to Ratings, Trends and highlight clips; the

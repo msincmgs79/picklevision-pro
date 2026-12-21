@@ -11,9 +11,26 @@ alter table club_members add constraint club_members_role_check
   check (role in ('owner','admin','td','desk','referee','coach','player'));
 
 -- Owners and admins manage staff; TDs and desk staff run events.
+-- Super admins (platform owner): full rights at every club, always.
+-- Add yourself once after signing up:
+--   insert into platform_admins (user_id)
+--   select id from auth.users where email = '<your email>';
+create table if not exists platform_admins (
+  user_id uuid primary key references auth.users on delete cascade,
+  created_at timestamptz default now()
+);
+alter table platform_admins enable row level security;
+create policy "read own super admin row" on platform_admins for select using (user_id = auth.uid());
+-- No insert/update/delete policy: only the SQL editor (service role) can add or remove one.
+
+create or replace function is_super_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from platform_admins where user_id = auth.uid());
+$$;
+
 create or replace function club_role_in(c uuid, roles text[]) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from club_members m
+  select is_super_admin() or exists (select 1 from club_members m
     where m.club_id = c and m.user_id = auth.uid() and m.role = any(roles));
 $$;
 
@@ -206,10 +223,14 @@ begin
         where user_id = (event->>'user_id')::uuid group by club_id) t;
   claims := coalesce(event->'claims', '{}'::jsonb);
   claims := jsonb_set(claims, '{club_roles}', roles);
+  claims := jsonb_set(claims, '{super_admin}',
+    to_jsonb(exists (select 1 from public.platform_admins where user_id = (event->>'user_id')::uuid)));
   return jsonb_set(event, '{claims}', claims);
 end $$;
 grant usage on schema public to supabase_auth_admin;
 grant execute on function public.custom_access_token_hook to supabase_auth_admin;
 revoke execute on function public.custom_access_token_hook from authenticated, anon, public;
 grant select on public.club_members to supabase_auth_admin;
+grant select on public.platform_admins to supabase_auth_admin;
+create policy "auth admin reads super admins" on platform_admins as permissive for select to supabase_auth_admin using (true);
 create policy "auth admin reads members" on club_members as permissive for select to supabase_auth_admin using (true);

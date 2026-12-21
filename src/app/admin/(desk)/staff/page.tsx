@@ -15,7 +15,7 @@ const ROLES: { v: StaffRole; l: string; can: string }[] = [
 ];
 
 export default function Staff() {
-  const { state, act } = useDesk();
+  const { state, act, roleLabel, who } = useDesk();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<StaffRole>("td");
@@ -26,6 +26,15 @@ export default function Staff() {
   return (
     <div>
       <DeskHead eyebrow="Staff & activity" title="Who can run your events" sub="Staff are invited by email. Nobody can make themselves staff." />
+      {roleLabel === "Super admin" && (
+        <div className="dk-need" style={{ marginBottom: 14, borderColor: "rgba(163, 230, 53, 0.5)" }}>
+          <span className="dk-need-icon" style={{ color: "var(--primary)" }}>★</span>
+          <div className="dk-need-text">
+            <b>{who} · Super admin</b>
+            <span>Full rights at every club, always. Set on the platform, so no club owner or admin can change or remove it.</span>
+          </div>
+        </div>
+      )}
       <div className="dk-grid2">
         <div>
           <div className="dk-table-wrap">
