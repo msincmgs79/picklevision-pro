@@ -72,6 +72,9 @@ export function PlayerCards({ tl, d, idx, t, names }: { tl: VisionTimeline; d: D
   return (
     <div className="mv-card mv-players-card">
       <h3>Players</h3>
+      <div className="mv-note" style={{ marginTop: -4, marginBottom: 8 }}>
+        Running speed of each player right now, plus distance covered and shots so far.
+      </div>
       <div className="mv-players">
         {tl.players.map((p) => {
           const s = tl.series[p.id];
@@ -85,7 +88,9 @@ export function PlayerCards({ tl, d, idx, t, names }: { tl: VisionTimeline; d: D
                   <span className="tag" style={{ background: col }}>{p.id}</span>
                   {names[p.slot] || p.name}
                 </div>
-                <Gauge value={s?.v[idx] || 0} color={col} />
+                <div title="How fast this player is moving right now (not the ball)">
+                  <Gauge value={s?.v[idx] || 0} color={col} />
+                </div>
                 <div className="stats">
                   <span>{Math.round(s?.d[idx] || 0)} m</span>
                   <span>{shots} shot{shots === 1 ? "" : "s"}</span>
@@ -318,6 +323,9 @@ export function ShotDNA({ tl, d, t }: { tl: VisionTimeline; d: Derived; t: numbe
         <span style={{ ["--c" as any]: TEAM_COLOR.A }}>Team A · {tot("A")}</span>
         <span style={{ ["--c" as any]: TEAM_COLOR.B }}>Team B · {tot("B")}</span>
       </div>
+      <div className="mv-note" style={{ textAlign: "center" }}>
+        Shots up to {fmtClock(t)} · {tl.hits.filter((h) => h.type).length} in the whole match
+      </div>
     </div>
   );
 }
@@ -328,7 +336,7 @@ export function HeadToHead({ tl, d, idx, t }: { tl: VisionTimeline; d: Derived; 
   const rallyS = d.rallySecs[idx] || 0;
   const rows: { lab: string; a: number; b: number; fmt: (n: number) => string }[] = [
     { lab: "Distance", a: sum("A", (p) => tl.series[p.id]?.d[idx] || 0), b: sum("B", (p) => tl.series[p.id]?.d[idx] || 0), fmt: (n) => `${Math.round(n)} m` },
-    { lab: "Top km/h", a: Math.max(0, ...team("A").map((p) => d.topSpeed[p.id]?.[idx] || 0)), b: Math.max(0, ...team("B").map((p) => d.topSpeed[p.id]?.[idx] || 0)), fmt: (n) => n.toFixed(1) },
+    { lab: "Top running km/h", a: Math.max(0, ...team("A").map((p) => d.topSpeed[p.id]?.[idx] || 0)), b: Math.max(0, ...team("B").map((p) => d.topSpeed[p.id]?.[idx] || 0)), fmt: (n) => n.toFixed(1) },
     { lab: "Shots", a: sum("A", (p) => countUpTo(d.hitTimes[p.id] || [], t)), b: sum("B", (p) => countUpTo(d.hitTimes[p.id] || [], t)), fmt: (n) => String(n) },
     {
       lab: "At the kitchen line",

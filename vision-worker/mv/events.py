@@ -5,6 +5,8 @@ import numpy as np
 
 from .court import NET_Y, NVZ
 
+COURT_LEN = 44.0
+
 SHOT_TYPES = ["Serve", "Return", "Drive", "Drop", "Dink", "Volley", "Lob", "Overhead"]
 KITCHEN_BAND_FT = NVZ + 3.0  # "at the kitchen line" = inside the NVZ or up to 3 ft behind it
 
@@ -92,16 +94,37 @@ def _at_feet(players, x, y):
     return False
 
 
+def static_spots(cands_per_frame, cell=12, min_frac=0.04, min_frames=60, players_at=None):
+    """Grid cells where the 'ball' sits still in many frames: yellow logos on
+    banners, lights, a ball lying by the fence. A real ball keeps moving."""
+    counts = {}
+    for k, cands in enumerate(cands_per_frame):
+        seen = set()
+        players = list(players_at(k)) if (players_at is not None and cands) else []
+        for c in cands or ():
+            if players and _at_feet(players, c[0], c[1]):
+                continue  # bright shoes of a player standing still are not a logo
+            seen.add((int(c[0]) // cell, int(c[1]) // cell))
+        for key in seen:
+            counts[key] = counts.get(key, 0) + 1
+    n = max(1, len(cands_per_frame))
+    hot = {key for key, v in counts.items() if v >= max(min_frames, min_frac * n)}
+    # include neighbours so jitter across a cell edge is caught too
+    return {(x + dx, y + dy) for x, y in hot for dx in (-1, 0, 1) for dy in (-1, 0, 1)}, cell
+
+
 def pick_ball(cands_per_frame, players_at):
     """Per frame, the most confident ball candidate that isn't at a player's feet
-    (neon shoes are the commonest false ball)."""
+    (neon shoes are the commonest false ball) or on a fixed spot (a logo)."""
+    hot, cell = static_spots(cands_per_frame, players_at=players_at)
     out = []
     for k, cands in enumerate(cands_per_frame):
         if not cands:
             out.append(None)
             continue
         players = list(players_at(k))
-        pick = next((c for c in cands if not _at_feet(players, c[0], c[1])), None)
+        pick = next((c for c in cands
+                     if (int(c[0]) // cell, int(c[1]) // cell) not in hot and not _at_feet(players, c[0], c[1])), None)
         out.append(pick)
     return out
 
@@ -235,7 +258,43 @@ def ball_activity(ball, fps, W):
     return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
 
 
-def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5):
+def _stayed_near(h0, h1, ball, limit=1.5):
+    """True when the ball stayed close to the player between two touches (bouncing
+    it before serving). If the ball went away and came back, the return in between
+    was missed and the first touch is a real serve."""
+    if ball is None or "o" not in h0:
+        return False
+    seg = ball[h0["k"] + 1:h1["k"]]
+    seg = seg[~np.isnan(seg).any(1)]
+    if len(seg) < 3:
+        return False
+    x1, y1, x2, y2 = h0["o"].box
+    bh = max(1.0, y2 - y1)
+    d = np.hypot(seg[:, 0] - (x1 + x2) / 2, seg[:, 1] - (y1 + y2) / 2) / bh
+    return float(np.max(d)) <= limit
+
+
+def _drop_carry(rh, fps, ball):
+    """Drop a player just keeping the ball after a point (catching it, bouncing it).
+
+    Looks at the last touches of a rally: three or more in a row by one player,
+    with the ball beside them in between. Only the first can be a real shot. The
+    limit is tighter than before a serve: at the net the far players are close in
+    the picture, so a real exchange can stay within 1.5 body heights.
+    """
+    j = len(rh) - 1
+    while (j > 0 and rh[j - 1]["player"] == rh[j]["player"] and (rh[j]["k"] - rh[j - 1]["k"]) / fps < 3.0
+           and _stayed_near(rh[j - 1], rh[j], ball, limit=1.0)):
+        j -= 1
+    if len(rh) - j < 3:
+        return rh
+    if any(h["player"] != rh[j]["player"] for h in rh[:j]):
+        return rh[:j + 1]
+    # nobody else touched it: a serve only if the ball leaves after the last touch
+    return [] if _stayed_near(rh[-1], {"k": rh[-1]["k"] + int(fps)}, ball) else rh
+
+
+def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None):
     """Find rallies.
 
     Rallies come from ball activity (a moving ball tracked for a while), split
@@ -280,12 +339,20 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     rallies = []
     for a, b in segs:
         rh = [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
+        kept = _drop_carry(rh, fps, ball)
+        if rh and not kept:
+            continue  # only ball handling: not a point
+        rh = kept
         # leading same-team run = pre-serve bounces: keep the last one as the serve
         # only quick runs (bounce rhythm, < 1.5 s apart): a long same-team run means
         # the other team's hits were missed, not that these are pre-serve bounces
         while (len(rh) >= 2 and team_of.get(rh[0]["player"]) is not None
                and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"])
                and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
+            rh.pop(0)
+        # the server bouncing the ball before serving: same player again within 3 s
+        while (len(rh) >= 2 and rh[0]["player"] == rh[1]["player"] and (rh[1]["k"] - rh[0]["k"]) / fps < 3.0
+               and _stayed_near(rh[0], rh[1], ball)):
             rh.pop(0)
         clean = []
         for h in rh:
@@ -323,6 +390,32 @@ def classify_shots(hits, ball, fps, court, H):
         speeds.append(sp)
     med = float(np.nanmedian(speeds)) if np.isfinite(speeds).any() else 1.0
     far_base_y = float(court.to_image([(10, 0)])[0][1])
+    by_rally = {}
+    for h in hits:
+        if "rally" in h:
+            by_rally.setdefault(h["rally"], []).append(h)
+
+    def came_over(h):
+        # Before a serve the ball is in the server's hand or bouncing at their feet.
+        # If it was far from the hitter just before, it came over the net.
+        k, o = h["k"], h["o"]
+        seg = ball[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]
+        seg = seg[~np.isnan(seg).any(1)]
+        if len(seg) < 3:
+            return False
+        x1, y1, x2, y2 = o.box
+        bh = max(1.0, y2 - y1)
+        fx, fy = (x1 + x2) / 2, (y1 + y2) / 2
+        d = np.hypot(seg[:, 0] - fx, seg[:, 1] - fy) / bh
+        return float(np.median(d)) > 1.0
+
+    def prev_far(h):
+        # the shot before came from the other end of the court
+        r = by_rally.get(h.get("rally"), [])
+        i = h.get("idx", 0)
+        if i < 1 or i - 1 >= len(r):
+            return False
+        return (r[i - 1]["o"].court[1] < NET_Y) != (h["o"].court[1] < NET_Y)
     for h in hits:
         o = h["o"]
         cx, cy = o.court
@@ -334,10 +427,13 @@ def classify_shots(hits, ball, fps, court, H):
         ahead = ball[k:k + int(fps * 1.0)]
         ahead = ahead[~np.isnan(ahead).any(1)]
         apex = float(ahead[:, 1].min()) if len(ahead) else h["y"]
-        if h.get("idx") == 0:
-            t = "Serve"
-        elif h.get("idx") == 1:
-            t = "Return"
+        back = min(cy, COURT_LEN - cy)  # feet from the hitter's own baseline (negative = behind it)
+        if h.get("idx") == 0 and back <= 6 and not came_over(h):
+            t = "Serve"  # first shot of the point, from behind the baseline
+        elif h.get("idx") == 0 and back <= 12:
+            t = "Return"  # the ball arrived from the other end: the serve itself was missed
+        elif h.get("idx") == 1 and back <= 12 and prev_far(h):
+            t = "Return"  # second shot, deep, from the other end
         elif rel < 0.02:
             t = "Overhead"
         elif apex < far_base_y - 0.12 * H and dnet > NVZ:

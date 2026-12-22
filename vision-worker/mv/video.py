@@ -87,6 +87,72 @@ def has_audio(path: str) -> bool:
         return False
 
 
+HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}  # PQ and HLG (iPhone / Android HDR video)
+
+
+def color_info(path: str) -> dict:
+    if not shutil.which("ffprobe"):
+        return {}
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=color_transfer,color_primaries,color_space", "-of", "json", path],
+            capture_output=True, text=True, timeout=30,
+        ).stdout
+        st = (json.loads(out or "{}").get("streams") or [{}])[0]
+        return {k: st.get(k) for k in ("color_transfer", "color_primaries", "color_space")}
+    except Exception:
+        return {}
+
+
+def is_hdr(path: str) -> bool:
+    return color_info(path).get("color_transfer") in HDR_TRANSFERS
+
+
+def _has_filter(name: str) -> bool:
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30).stdout
+        return any(line.split()[1:2] == [name] for line in out.splitlines() if line.strip())
+    except Exception:
+        return False
+
+
+def to_sdr(path: str, encoder_args: list[str], progress=None) -> tuple[str, bool]:
+    """HDR phone video decodes grey and washed-out through OpenCV (no tone mapping),
+    which hides the yellow ball. Convert it once to normal (BT.709 SDR) colour and
+    cache the result next to the download. Returns (path, was_hdr)."""
+    if os.getenv("VISION_HDR_TONEMAP", "1") == "0" or not shutil.which("ffmpeg") or not is_hdr(path):
+        return path, False
+    if not _has_filter("zscale"):
+        print("[vision] HDR video but ffmpeg has no zscale; analysing as-is", flush=True)
+        return path, True
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    st = os.stat(path)
+    key = hashlib.sha1(f"{os.path.abspath(path)}:{st.st_size}:{int(st.st_mtime)}".encode()).hexdigest()[:20]
+    out = os.path.join(CACHE_DIR, key + ".sdr.mp4")
+    if os.path.exists(out) and os.path.getsize(out) > 0:
+        os.utime(out, None)
+        return out, True
+    vf = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"
+          "tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+    tmp = out + ".part.mp4"
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-map", "0:a?", "-vf", vf,
+           *encoder_args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+           "-c:a", "copy", "-movflags", "+faststart", tmp]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(tmp):
+        print(f"[vision] HDR tone-map failed, analysing as-is: {r.stderr[-400:]}", flush=True)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return path, True
+    os.replace(tmp, out)
+    if progress:
+        progress(1.0)
+    return out, True
+
+
 class FrameReader:
     """Sequential reader that yields (frame_index, time_s, frame) at a target fps."""
 

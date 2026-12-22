@@ -19,7 +19,7 @@ from .events import ball_activity, classify_shots, clean_ball, detect_events, pi
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
-from .video import download, probe
+from .video import download, probe, to_sdr
 
 log = logging.getLogger("mv.run")
 
@@ -53,6 +53,8 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     pr = Progress(progress_cb)
     pr.start("download")
     path = download(video, pr)
+    from .render import encoder
+    path, was_hdr = to_sdr(path, encoder())
     info = probe(path)
     if not info["frames"]:
         raise RuntimeError("Could not read the video.")
@@ -87,7 +89,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     hits = [e for e in events if e["kind"] == "hit"]
     bounces = [e for e in events if e["kind"] == "bounce"]
     activity = ball_activity(ball, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
-    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players}, activity)
+    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players}, activity, ball=ball)
     hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
     classify_shots(hits, ball, p1.proc_fps, court, info["height"])
     moves = {pid: movement(tr, p1.proc_fps) for pid, tr in tracks.items()}
@@ -106,6 +108,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "procFps": round(p1.proc_fps, 3),
         "audioOnsets": int(len(audio_times)) if audio_times is not None else None,
         "avOffset": events[0].get("avOffset") if events else None,
+        "hdr": was_hdr,  # HDR source tone-mapped to SDR before analysis
         # share of frames with a tracked ball; the app hides rally/shot panels when it's too low
         "ballCoverage": round(float((~np.isnan(ball).any(1)).mean()), 3) if len(ball) else 0.0,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
