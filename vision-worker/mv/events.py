@@ -258,6 +258,25 @@ def ball_activity(ball, fps, W):
     return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
 
 
+def _hits_in(hits, seg, fps):
+    a, b = seg
+    return [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
+
+
+def _join_play(segs, hits, fps, max_s=1.2):
+    """Don't split a point in two when the ball is lost for a moment: join a
+    segment to the previous one when the touches either side are close in time."""
+    out = []
+    for sg in segs:
+        if out:
+            prev, cur = _hits_in(hits, out[-1], fps), _hits_in(hits, sg, fps)
+            if prev and cur and (cur[0]["k"] - prev[-1]["k"]) / fps <= max_s:
+                out[-1] = [out[-1][0], sg[1]]
+                continue
+        out.append(list(sg))
+    return out
+
+
 def _stayed_near(h0, h1, ball, limit=1.5):
     """True when the ball stayed close to the player between two touches (bouncing
     it before serving). If the ball went away and came back, the return in between
@@ -327,6 +346,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
             else:
                 merged.append([a, b])
         segs = [sg for sg in merged if (sg[1] - sg[0]) / fps >= min_len_s]
+        segs = _join_play(segs, hits, fps)
     if not segs:  # no ball activity signal: fall back to hit timing alone
         cur = None
         for h in hits:
@@ -357,7 +377,8 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
         clean = []
         for h in rh:
             if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
-                continue  # keep the first: the later one is usually the bounce after it
+                clean[-1] = h  # keep the second: the first is usually the bounce before it
+                continue
             clean.append(h)
         start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
         end_k = min(b, clean[-1]["k"] + int(fps * 2.0)) if clean else b

@@ -78,13 +78,24 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
             if o is not None:
                 yield pid, o
 
+    def players_near(k):
+        # A player hidden or blurred for a moment: use where they were just before or after.
+        k0 = k - k % p1.seg_every
+        reach = max(p1.seg_every, int(p1.proc_fps * 0.5))
+        for pid, tr in tracks.items():
+            for dk in range(0, reach + 1, p1.seg_every):
+                o = tr.get(k0 - dk) or tr.get(k0 + dk)
+                if o is not None:
+                    yield pid, o
+                    break
+
     ball = clean_ball(pick_ball(p1.ball, players_at), info["width"])
     audio_times = None
     if info.get("has_audio"):
         from .audio import onsets  # noqa: WPS433
 
         audio_times, _ = onsets(path)
-    events = (detect_events(ball, p1.proc_fps, info["width"], players_at, court, audio_times)
+    events = (detect_events(ball, p1.proc_fps, info["width"], players_near, court, audio_times)
               if p1.ball_name != "none" else [])
     hits = [e for e in events if e["kind"] == "hit"]
     bounces = [e for e in events if e["kind"] == "bounce"]
