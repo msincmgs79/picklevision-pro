@@ -322,7 +322,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     attached to the rally they fall in. In pickleball the ball crosses the net
     between hits, so a run of same-team hits at the start of a rally is the
     server bouncing the ball: the rally starts at the last of them (the serve).
-    Inside a rally, a same-team repeat within 0.8 s is treated as one hit (the first).
+    Inside a rally, a same-team repeat within 0.8 s is treated as one hit (the last; the first is usually the bounce).
     """
     team_of = team_of or {}
     segs = []
