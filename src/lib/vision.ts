@@ -160,5 +160,8 @@ export function fmtClock(s: number): string {
 export const MIN_BALL_COVERAGE = 0.15;
 export function ballDataOk(tl: VisionTimeline): boolean {
   const c = tl.meta?.ballCoverage;
+  // No points found at all almost always means the ball model missed the ball,
+  // so treat it as "not enough ball data" rather than showing zeros.
+  if (!tl.rallies?.length) return false;
   return tl.meta?.ballModel !== "none" && (c == null || c >= MIN_BALL_COVERAGE);
 }
