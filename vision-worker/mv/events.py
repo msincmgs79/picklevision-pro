@@ -258,7 +258,7 @@ def ball_activity(ball, fps, W):
     return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
 
 
-def _stayed_near(h0, h1, ball):
+def _stayed_near(h0, h1, ball, limit=1.5):
     """True when the ball stayed close to the player between two touches (bouncing
     it before serving). If the ball went away and came back, the return in between
     was missed and the first touch is a real serve."""
@@ -271,7 +271,27 @@ def _stayed_near(h0, h1, ball):
     x1, y1, x2, y2 = h0["o"].box
     bh = max(1.0, y2 - y1)
     d = np.hypot(seg[:, 0] - (x1 + x2) / 2, seg[:, 1] - (y1 + y2) / 2) / bh
-    return float(np.max(d)) <= 1.5
+    return float(np.max(d)) <= limit
+
+
+def _drop_carry(rh, fps, ball):
+    """Drop a player just keeping the ball after a point (catching it, bouncing it).
+
+    Looks at the last touches of a rally: three or more in a row by one player,
+    with the ball beside them in between. Only the first can be a real shot. The
+    limit is tighter than before a serve: at the net the far players are close in
+    the picture, so a real exchange can stay within 1.5 body heights.
+    """
+    j = len(rh) - 1
+    while (j > 0 and rh[j - 1]["player"] == rh[j]["player"] and (rh[j]["k"] - rh[j - 1]["k"]) / fps < 3.0
+           and _stayed_near(rh[j - 1], rh[j], ball, limit=1.0)):
+        j -= 1
+    if len(rh) - j < 3:
+        return rh
+    if any(h["player"] != rh[j]["player"] for h in rh[:j]):
+        return rh[:j + 1]
+    # nobody else touched it: a serve only if the ball leaves after the last touch
+    return [] if _stayed_near(rh[-1], {"k": rh[-1]["k"] + int(fps)}, ball) else rh
 
 
 def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None):
@@ -319,6 +339,10 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     rallies = []
     for a, b in segs:
         rh = [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
+        kept = _drop_carry(rh, fps, ball)
+        if rh and not kept:
+            continue  # only ball handling: not a point
+        rh = kept
         # leading same-team run = pre-serve bounces: keep the last one as the serve
         # only quick runs (bounce rhythm, < 1.5 s apart): a long same-team run means
         # the other team's hits were missed, not that these are pre-serve bounces
