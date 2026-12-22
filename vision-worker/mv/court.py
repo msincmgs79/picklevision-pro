@@ -67,7 +67,8 @@ class Court:
         return self.to_image(pts)
 
 
-def on_court(x: float, y: float, side_margin: float = 5.0, end_margin: float = 12.0) -> bool:
+def on_court(x: float, y: float, side_margin: float = 2.0, end_margin: float = 12.0) -> bool:
+    # 2 ft at the sides: people standing beside the court (busy halls) are not players
     return -side_margin <= x <= COURT_W + side_margin and -end_margin <= y <= COURT_L + end_margin
 
 
