@@ -1,0 +1,350 @@
+"""Ball track clean-up, hits, bounces, rallies and (rule-based) shot types."""
+from __future__ import annotations
+
+import numpy as np
+
+from .court import NET_Y, NVZ
+
+SHOT_TYPES = ["Serve", "Return", "Drive", "Drop", "Dink", "Volley", "Lob", "Overhead"]
+KITCHEN_BAND_FT = NVZ + 3.0  # "at the kitchen line" = inside the NVZ or up to 3 ft behind it
+
+
+def clean_ball(raw, W, max_gap=6, min_len=4):
+    """raw: list of (x, y, conf)|None per processed frame -> Nx2 float array (NaN = no ball)."""
+    n = len(raw)
+    pts = np.full((n, 2), np.nan, np.float32)
+    jump = 0.06 * W
+    tracklets, cur, last_k = [], [], None
+    for k, b in enumerate(raw):
+        if b is None:
+            continue
+        x, y, _c = b
+        if cur and last_k is not None:
+            gap = k - last_k
+            lx, ly = cur[-1][1], cur[-1][2]
+            if gap > max_gap or np.hypot(x - lx, y - ly) > jump * gap:
+                tracklets.append(cur)
+                cur = []
+        cur.append((k, x, y))
+        last_k = k
+    if cur:
+        tracklets.append(cur)
+    for tr in tracklets:
+        if len(tr) < min_len:
+            continue
+        ks = np.array([t[0] for t in tr])
+        xs = np.array([t[1] for t in tr])
+        ys = np.array([t[2] for t in tr])
+        full = np.arange(ks[0], ks[-1] + 1)
+        pts[full, 0] = np.interp(full, ks, xs)
+        pts[full, 1] = np.interp(full, ks, ys)
+    return pts
+
+
+def _player_at(players_at, k, x, y):
+    """Which player (if any) is close enough to the ball at frame k to have hit it.
+
+    Returns (distance, pid, obs, low) where low=True means the ball is down at
+    the player's feet (a bounce next to them, not a hit).
+    """
+    best = None
+    for pid, o in players_at(k):
+        x1, y1, x2, y2 = o.box
+        w, h = x2 - x1, y2 - y1
+        if x1 - 0.45 * w <= x <= x2 + 0.45 * w and y1 - 0.35 * h <= y <= y2 + 0.05 * h:
+            d = np.hypot(x - (x1 + x2) / 2, y - (y1 + 0.35 * h))
+            low = y > y1 + 0.78 * h
+            if best is None or d < best[0]:
+                best = (d, pid, o, low)
+    return best
+
+
+def _near(times, t, before=0.12, after=0.12):
+    """Is there a sound within [t - after, t + before]? (t already includes the A/V offset)"""
+    if times is None or len(times) == 0:
+        return False
+    i = np.searchsorted(times, t - after)
+    return i < len(times) and times[i] <= t + before
+
+
+def audio_offset(cand_times, audio_times):
+    """Sound-vs-picture lag (s): the shift that lines up most ball turns with sounds.
+    Cameras differ (we've seen 0 to 0.1 s), so measure it per video."""
+    if len(cand_times) < 5 or len(audio_times) < 5:
+        return 0.05
+    best = (0, 0.05)
+    for off in np.arange(-0.15, 0.25, 0.01):
+        sh = cand_times + off
+        idx = np.clip(np.searchsorted(audio_times, sh), 1, len(audio_times) - 1)
+        d = np.minimum(np.abs(audio_times[idx] - sh), np.abs(audio_times[idx - 1] - sh))
+        m = int((d < 0.04).sum())
+        if m > best[0]:
+            best = (m, float(off))
+    return best[1]
+
+
+def _at_feet(players, x, y):
+    for _pid, o in players:
+        x1, y1, x2, y2 = o.box
+        w, h = x2 - x1, y2 - y1
+        if x1 - 0.15 * w <= x <= x2 + 0.15 * w and y1 + 0.75 * h <= y <= y2 + 0.08 * h:
+            return True
+    return False
+
+
+def pick_ball(cands_per_frame, players_at):
+    """Per frame, the most confident ball candidate that isn't at a player's feet
+    (neon shoes are the commonest false ball)."""
+    out = []
+    for k, cands in enumerate(cands_per_frame):
+        if not cands:
+            out.append(None)
+            continue
+        players = list(players_at(k))
+        pick = next((c for c in cands if not _at_feet(players, c[0], c[1])), None)
+        out.append(pick)
+    return out
+
+
+def drop_resting_ball(ball, fps, players_at, min_s=0.3):
+    """Remove 'ball' points that sit at a player's feet for a while: bright shoes
+    fooling the ball model, or a ball resting by the server."""
+    n = len(ball)
+    at_feet = np.zeros(n, bool)
+    for k in range(n):
+        if np.isnan(ball[k]).any():
+            continue
+        x, y = ball[k]
+        for _pid, o in players_at(k):
+            x1, y1, x2, y2 = o.box
+            w, h = x2 - x1, y2 - y1
+            if x1 - 0.15 * w <= x <= x2 + 0.15 * w and y1 + 0.75 * h <= y <= y2 + 0.08 * h:
+                at_feet[k] = True
+                break
+    run = int(fps * min_s)
+    k = 0
+    out = ball.copy()
+    while k < n:
+        if at_feet[k]:
+            j = k
+            while j < n and (at_feet[j] or np.isnan(ball[j]).any()) and j - k < fps * 60:
+                j += 1
+            if j - k >= run:
+                out[k:j] = np.nan
+            k = j
+        else:
+            k += 1
+    return out
+
+
+def detect_events(ball, fps, W, players_at, court, audio_times=None):
+    """Hits and bounces from the ball path, confirmed by paddle sounds when the
+    video has audio.
+
+    A direction change down at a player's feet, or away from any player, is a
+    bounce. Near a player's hitting zone it is a hit if a paddle sound is close
+    in time (or, with no audio, if the turn is sharp). A paddle sound with the
+    ball in a player's hitting zone but no clear turn is also a hit; that catches
+    the hit straight after a bounce, which the turn test tends to swallow.
+    """
+    n = len(ball)
+    has_audio = audio_times is not None and len(audio_times) > 0
+    lag = max(2, int(round(fps * 0.1)))
+    min_step = 0.002 * W
+    scores = np.zeros(n)
+    down_up = np.zeros(n, bool)
+    for t in range(lag, n - lag):
+        a, b, c = ball[t - lag], ball[t], ball[t + lag]
+        if np.isnan(a).any() or np.isnan(b).any() or np.isnan(c).any():
+            continue
+        v1, v2 = b - a, c - b
+        n1, n2 = np.linalg.norm(v1), np.linalg.norm(v2)
+        if n1 < min_step * lag or n2 < min_step * lag:
+            continue
+        cos = float(np.dot(v1, v2) / (n1 * n2))
+        if cos < 0.55:  # > ~57 degree turn
+            scores[t] = 1 - cos
+            down_up[t] = v1[1] > 0 and v2[1] < 0  # falling, then rising in the image
+    off = 0.05
+    if has_audio:
+        # calibrate only on turns in a player's hitting zone; bounces pull it off
+        zone = []
+        for k in np.nonzero(scores)[0]:
+            nb = _player_at(players_at, k, ball[k][0], ball[k][1])
+            if nb and not nb[3]:
+                zone.append(k / fps)
+        off = audio_offset(np.array(zone), np.asarray(audio_times))
+    events = []
+    min_sep = int(fps * 0.2)
+    t = 0
+    while t < n:
+        if scores[t] > 0:
+            j = t + int(np.argmax(scores[t:t + min_sep]))
+            x, y = ball[j]
+            near = _player_at(players_at, j, x, y)
+            tj = j / fps
+            sound = _near(audio_times, tj + off) if has_audio else None
+            is_hit = False
+            if near and not (near[3] and down_up[j]):
+                is_hit = sound if has_audio else scores[j] > 0.9
+                if has_audio and not sound and scores[j] > 1.6 and not down_up[j]:
+                    is_hit = True  # very sharp reversal at the paddle, sound masked
+            if is_hit:
+                events.append({"k": j, "kind": "hit", "player": near[1], "o": near[2], "x": float(x), "y": float(y)})
+            else:
+                cx, cy = court.to_court([(x, y)])[0]
+                events.append({"k": j, "kind": "bounce", "x": float(x), "y": float(y),
+                               "cx": float(cx), "cy": float(cy)})
+            t = j + min_sep
+        else:
+            t += 1
+    if has_audio:
+        taken = np.array(sorted(e["k"] for e in events if e["kind"] == "hit"))
+        for ta in audio_times:
+            k = int(round((ta - off) * fps))
+            if k < 0 or k >= n:
+                continue
+            if len(taken) and np.min(np.abs(taken - k)) < fps * 0.25:
+                continue
+            # ball position around the contact: nearest tracked point within 0.1 s
+            cand = [kk for kk in range(max(0, k - lag), min(n, k + lag + 1)) if not np.isnan(ball[kk]).any()]
+            if not cand:
+                continue
+            kk = min(cand, key=lambda q: abs(q - k))
+            x, y = ball[kk]
+            near = _player_at(players_at, kk, x, y)
+            if near and not near[3]:
+                events.append({"k": kk, "kind": "hit", "player": near[1], "o": near[2], "x": float(x), "y": float(y)})
+                taken = np.sort(np.append(taken, kk))
+        events.sort(key=lambda e: e["k"])
+    for e in events:
+        e["avOffset"] = round(off, 3)
+    return events
+
+
+def ball_activity(ball, fps, W):
+    """Per-frame 0..1 'ball in play' score: share of the last ~1 s with a moving ball."""
+    n = len(ball)
+    ok = ~np.isnan(ball).any(1)
+    moving = np.zeros(n, bool)
+    lag = max(1, int(round(fps * 0.1)))
+    for t in range(lag, n):
+        if ok[t] and ok[t - lag]:
+            moving[t] = np.hypot(*(ball[t] - ball[t - lag])) > 0.004 * W * lag
+    win = max(3, int(fps))
+    return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
+
+
+def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5):
+    """Find rallies.
+
+    Rallies come from ball activity (a moving ball tracked for a while), split
+    wherever the ball is lost or still for too long, so a missed hit can't drop
+    a point and a burst of false hits can't join two points. Hits are then
+    attached to the rally they fall in. In pickleball the ball crosses the net
+    between hits, so a run of same-team hits at the start of a rally is the
+    server bouncing the ball: the rally starts at the last of them (the serve).
+    Inside a rally, a same-team repeat within 0.8 s is treated as one hit (the first).
+    """
+    team_of = team_of or {}
+    segs = []
+    if activity is not None and len(activity):
+        act = activity > 0.25
+        k = 0
+        n = len(act)
+        while k < n:
+            if act[k]:
+                j = k
+                while j < n and act[j]:
+                    j += 1
+                segs.append([k, j])
+                k = j
+            else:
+                k += 1
+        merged = []
+        for a, b in segs:
+            if merged and (a - merged[-1][1]) / fps < 1.0:
+                merged[-1][1] = b
+            else:
+                merged.append([a, b])
+        segs = [sg for sg in merged if (sg[1] - sg[0]) / fps >= min_len_s]
+    if not segs:  # no ball activity signal: fall back to hit timing alone
+        cur = None
+        for h in hits:
+            if cur is None or (h["k"] - cur[1]) / fps > max_gap_s:
+                cur = [h["k"], h["k"]]
+                segs.append(cur)
+            cur[1] = h["k"]
+        segs = [sg for sg in segs if sg[1] > sg[0]]
+
+    rallies = []
+    for a, b in segs:
+        rh = [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
+        # leading same-team run = pre-serve bounces: keep the last one as the serve
+        # only quick runs (bounce rhythm, < 1.5 s apart): a long same-team run means
+        # the other team's hits were missed, not that these are pre-serve bounces
+        while (len(rh) >= 2 and team_of.get(rh[0]["player"]) is not None
+               and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"])
+               and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
+            rh.pop(0)
+        clean = []
+        for h in rh:
+            if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
+                continue  # keep the first: the later one is usually the bounce after it
+            clean.append(h)
+        start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
+        end_k = min(b, clean[-1]["k"] + int(fps * 2.0)) if clean else b
+        rallies.append((max(a - int(fps * 0.5), start_k), end_k, clean))
+
+    out = []
+    for i, (a, b, rh) in enumerate(rallies):
+        start = max(0.0, a / fps)
+        end = min(n_frames / fps, b / fps + 0.5)
+        if end - start < min_len_s:
+            continue
+        num = len(out) + 1
+        out.append({"n": num, "start": round(start, 2), "end": round(end, 2), "shots": len(rh)})
+        for j, h in enumerate(rh):
+            h["rally"] = num
+            h["idx"] = j
+    return out
+
+
+def classify_shots(hits, ball, fps, court, H):
+    """Rule-based shot types. Rough by design; labelled 'estimated' in the app."""
+    speeds = []
+    w = max(2, int(fps * 0.3))
+    for h in hits:
+        k = h["k"]
+        seg = ball[k:k + w]
+        seg = seg[~np.isnan(seg).any(1)]
+        sp = float(np.linalg.norm(seg[-1] - seg[0]) / court.px_len / (len(seg) / fps)) if len(seg) >= 3 else np.nan
+        h["_speed"] = sp
+        speeds.append(sp)
+    med = float(np.nanmedian(speeds)) if np.isfinite(speeds).any() else 1.0
+    far_base_y = float(court.to_image([(10, 0)])[0][1])
+    for h in hits:
+        o = h["o"]
+        cx, cy = o.court
+        dnet = abs(cy - NET_Y)
+        x1, y1, x2, y2 = o.box
+        rel = (h["y"] - y1) / max(1.0, (y2 - y1))
+        sp = h["_speed"] if np.isfinite(h["_speed"]) else med
+        k = h["k"]
+        ahead = ball[k:k + int(fps * 1.0)]
+        ahead = ahead[~np.isnan(ahead).any(1)]
+        apex = float(ahead[:, 1].min()) if len(ahead) else h["y"]
+        if h.get("idx") == 0:
+            t = "Serve"
+        elif h.get("idx") == 1:
+            t = "Return"
+        elif rel < 0.02:
+            t = "Overhead"
+        elif apex < far_base_y - 0.12 * H and dnet > NVZ:
+            t = "Lob"
+        elif dnet <= KITCHEN_BAND_FT:
+            t = "Dink" if sp < 1.0 * med else "Volley"
+        else:
+            t = "Drive" if sp >= 1.1 * med else "Drop"
+        h["type"] = t
+    return hits

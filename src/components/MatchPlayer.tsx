@@ -844,6 +844,13 @@ export default function MatchPlayer({
               ))}
             </select>
           )}
+          <Link
+            href={`/matches/${match.id}/vision`}
+            className="btn btn-sm btn-primary"
+            title="Watch this match back with AI player tracking, live stats and heatmaps"
+          >
+            ✦ Match Vision
+          </Link>
           <button
             className={"btn btn-sm" + (shared ? " btn-primary" : "")}
             onClick={() => setShareOpen((o) => !o)}
