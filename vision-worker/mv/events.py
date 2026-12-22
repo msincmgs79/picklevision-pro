@@ -94,16 +94,34 @@ def _at_feet(players, x, y):
     return False
 
 
+def static_spots(cands_per_frame, cell=12, min_frac=0.04, min_frames=60):
+    """Grid cells where the 'ball' sits still in many frames: yellow logos on
+    banners, lights, a ball lying by the fence. A real ball keeps moving."""
+    counts = {}
+    for cands in cands_per_frame:
+        seen = set()
+        for c in cands or ():
+            seen.add((int(c[0]) // cell, int(c[1]) // cell))
+        for key in seen:
+            counts[key] = counts.get(key, 0) + 1
+    n = max(1, len(cands_per_frame))
+    hot = {key for key, v in counts.items() if v >= max(min_frames, min_frac * n)}
+    # include neighbours so jitter across a cell edge is caught too
+    return {(x + dx, y + dy) for x, y in hot for dx in (-1, 0, 1) for dy in (-1, 0, 1)}, cell
+
+
 def pick_ball(cands_per_frame, players_at):
     """Per frame, the most confident ball candidate that isn't at a player's feet
-    (neon shoes are the commonest false ball)."""
+    (neon shoes are the commonest false ball) or on a fixed spot (a logo)."""
+    hot, cell = static_spots(cands_per_frame)
     out = []
     for k, cands in enumerate(cands_per_frame):
         if not cands:
             out.append(None)
             continue
         players = list(players_at(k))
-        pick = next((c for c in cands if not _at_feet(players, c[0], c[1])), None)
+        pick = next((c for c in cands
+                     if (int(c[0]) // cell, int(c[1]) // cell) not in hot and not _at_feet(players, c[0], c[1])), None)
         out.append(pick)
     return out
 
