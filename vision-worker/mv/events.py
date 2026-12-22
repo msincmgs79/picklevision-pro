@@ -94,13 +94,16 @@ def _at_feet(players, x, y):
     return False
 
 
-def static_spots(cands_per_frame, cell=12, min_frac=0.04, min_frames=60):
+def static_spots(cands_per_frame, cell=12, min_frac=0.04, min_frames=60, players_at=None):
     """Grid cells where the 'ball' sits still in many frames: yellow logos on
     banners, lights, a ball lying by the fence. A real ball keeps moving."""
     counts = {}
-    for cands in cands_per_frame:
+    for k, cands in enumerate(cands_per_frame):
         seen = set()
+        players = list(players_at(k)) if (players_at is not None and cands) else []
         for c in cands or ():
+            if players and _at_feet(players, c[0], c[1]):
+                continue  # bright shoes of a player standing still are not a logo
             seen.add((int(c[0]) // cell, int(c[1]) // cell))
         for key in seen:
             counts[key] = counts.get(key, 0) + 1
@@ -113,7 +116,7 @@ def static_spots(cands_per_frame, cell=12, min_frac=0.04, min_frames=60):
 def pick_ball(cands_per_frame, players_at):
     """Per frame, the most confident ball candidate that isn't at a player's feet
     (neon shoes are the commonest false ball) or on a fixed spot (a logo)."""
-    hot, cell = static_spots(cands_per_frame)
+    hot, cell = static_spots(cands_per_frame, players_at=players_at)
     out = []
     for k, cands in enumerate(cands_per_frame):
         if not cands:
@@ -351,6 +354,20 @@ def classify_shots(hits, ball, fps, court, H):
         if "rally" in h:
             by_rally.setdefault(h["rally"], []).append(h)
 
+    def came_over(h):
+        # Before a serve the ball is in the server's hand or bouncing at their feet.
+        # If it was far from the hitter just before, it came over the net.
+        k, o = h["k"], h["o"]
+        seg = ball[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]
+        seg = seg[~np.isnan(seg).any(1)]
+        if len(seg) < 3:
+            return False
+        x1, y1, x2, y2 = o.box
+        bh = max(1.0, y2 - y1)
+        fx, fy = (x1 + x2) / 2, (y1 + y2) / 2
+        d = np.hypot(seg[:, 0] - fx, seg[:, 1] - fy) / bh
+        return float(np.median(d)) > 2.5
+
     def prev_far(h):
         # the shot before came from the other end of the court
         r = by_rally.get(h.get("rally"), [])
@@ -370,8 +387,10 @@ def classify_shots(hits, ball, fps, court, H):
         ahead = ahead[~np.isnan(ahead).any(1)]
         apex = float(ahead[:, 1].min()) if len(ahead) else h["y"]
         back = min(cy, COURT_LEN - cy)  # feet from the hitter's own baseline (negative = behind it)
-        if h.get("idx") == 0 and back <= 6:
+        if h.get("idx") == 0 and back <= 6 and not came_over(h):
             t = "Serve"  # first shot of the point, from behind the baseline
+        elif h.get("idx") == 0 and back <= 12:
+            t = "Return"  # the ball arrived from the other end: the serve itself was missed
         elif h.get("idx") == 1 and back <= 12 and prev_far(h):
             t = "Return"  # second shot, deep, from the other end
         elif rel < 0.02:

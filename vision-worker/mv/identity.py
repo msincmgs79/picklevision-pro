@@ -339,7 +339,7 @@ def resolve(p1, player_names: dict | None = None):
                                "obs": list(x["obs"]), "tids": {c["tid"] for c in x["pieces"]}, "near": x["near"]})
             continue
         n_cross = crossings[pi - 1] if pi - 1 < len(crossings) else 0
-        best = None
+        cands_by = {}
         for perm in itertools.permutations(range(len(people)), min(len(ids), len(people))):
             ok = True
             cost = 0.0
@@ -360,12 +360,27 @@ def resolve(p1, player_names: dict | None = None):
                 cost += 0.35 * _bhatt(x["hist"], per["tmpl"].get(x["near"])) + 0.65 * res_dist(x["res"], tmpl_res)
                 if per["tids"] & {c["tid"] for c in x["pieces"]}:
                     cost -= 0.4
+                # Short break: people are still roughly where they were.
+                last, first = per["obs"][-1] if per["obs"] else None, x["obs"][0]
+                if last is not None:
+                    dt = abs(first.k - last.k) / p1.proc_fps
+                    if dt < 10 and n_cross < 2:
+                        dist = float(np.hypot(first.court[0] - last.court[0], first.court[1] - last.court[1]))
+                        cost += min(0.4, dist / 40.0)
                 switched.append(per["near"] != x["near"])
-            # People seen walking round the net at this break: an end change is likely.
-            if n_cross >= 2:
-                cost += 0.15 * sum(not s for s in switched)
-            if best is None or cost < best[0]:
-                best = (cost, perm)
+            is_switch = sum(switched) * 2 > len(switched)
+            key = "sw" if is_switch else "stay"
+            if key not in cands_by or cost < cands_by[key][0]:
+                cands_by[key] = (cost, perm)
+        # Keep everyone at the same end unless there is clear evidence of an end
+        # change: people seen walking round the net, or colours that clearly fit
+        # the swap better. A wrong swap mislabels every stat after it.
+        stay, sw = cands_by.get("stay"), cands_by.get("sw")
+        if stay and sw:
+            margin = 0.0 if n_cross >= 2 else 0.12 * len(ids)
+            best = sw if sw[0] < stay[0] - margin else stay
+        else:
+            best = stay or sw
         if best is None:
             continue
         for i, x in enumerate(ids[:len(best[1])]):
