@@ -5,6 +5,8 @@ import numpy as np
 
 from .court import NET_Y, NVZ
 
+COURT_LEN = 44.0
+
 SHOT_TYPES = ["Serve", "Return", "Drive", "Drop", "Dink", "Volley", "Lob", "Overhead"]
 KITCHEN_BAND_FT = NVZ + 3.0  # "at the kitchen line" = inside the NVZ or up to 3 ft behind it
 
@@ -323,6 +325,18 @@ def classify_shots(hits, ball, fps, court, H):
         speeds.append(sp)
     med = float(np.nanmedian(speeds)) if np.isfinite(speeds).any() else 1.0
     far_base_y = float(court.to_image([(10, 0)])[0][1])
+    by_rally = {}
+    for h in hits:
+        if "rally" in h:
+            by_rally.setdefault(h["rally"], []).append(h)
+
+    def prev_far(h):
+        # the shot before came from the other end of the court
+        r = by_rally.get(h.get("rally"), [])
+        i = h.get("idx", 0)
+        if i < 1 or i - 1 >= len(r):
+            return False
+        return (r[i - 1]["o"].court[1] < NET_Y) != (h["o"].court[1] < NET_Y)
     for h in hits:
         o = h["o"]
         cx, cy = o.court
@@ -334,10 +348,11 @@ def classify_shots(hits, ball, fps, court, H):
         ahead = ball[k:k + int(fps * 1.0)]
         ahead = ahead[~np.isnan(ahead).any(1)]
         apex = float(ahead[:, 1].min()) if len(ahead) else h["y"]
-        if h.get("idx") == 0:
-            t = "Serve"
-        elif h.get("idx") == 1:
-            t = "Return"
+        back = min(cy, COURT_LEN - cy)  # feet from the hitter's own baseline (negative = behind it)
+        if h.get("idx") == 0 and back <= 6:
+            t = "Serve"  # first shot of the point, from behind the baseline
+        elif h.get("idx") == 1 and back <= 12 and prev_far(h):
+            t = "Return"  # second shot, deep, from the other end
         elif rel < 0.02:
             t = "Overhead"
         elif apex < far_base_y - 0.12 * H and dnet > NVZ:

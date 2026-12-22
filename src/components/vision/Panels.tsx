@@ -318,6 +318,9 @@ export function ShotDNA({ tl, d, t }: { tl: VisionTimeline; d: Derived; t: numbe
         <span style={{ ["--c" as any]: TEAM_COLOR.A }}>Team A · {tot("A")}</span>
         <span style={{ ["--c" as any]: TEAM_COLOR.B }}>Team B · {tot("B")}</span>
       </div>
+      <div className="mv-note" style={{ textAlign: "center" }}>
+        Shots up to {fmtClock(t)} · {tl.hits.filter((h) => h.type).length} in the whole match
+      </div>
     </div>
   );
 }
