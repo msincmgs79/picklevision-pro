@@ -258,7 +258,23 @@ def ball_activity(ball, fps, W):
     return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
 
 
-def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5):
+def _stayed_near(h0, h1, ball):
+    """True when the ball stayed close to the player between two touches (bouncing
+    it before serving). If the ball went away and came back, the return in between
+    was missed and the first touch is a real serve."""
+    if ball is None or "o" not in h0:
+        return False
+    seg = ball[h0["k"] + 1:h1["k"]]
+    seg = seg[~np.isnan(seg).any(1)]
+    if len(seg) < 3:
+        return False
+    x1, y1, x2, y2 = h0["o"].box
+    bh = max(1.0, y2 - y1)
+    d = np.hypot(seg[:, 0] - (x1 + x2) / 2, seg[:, 1] - (y1 + y2) / 2) / bh
+    return float(np.max(d)) <= 1.5
+
+
+def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None):
     """Find rallies.
 
     Rallies come from ball activity (a moving ball tracked for a while), split
@@ -311,7 +327,8 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
                and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
             rh.pop(0)
         # the server bouncing the ball before serving: same player again within 3 s
-        while len(rh) >= 2 and rh[0]["player"] == rh[1]["player"] and (rh[1]["k"] - rh[0]["k"]) / fps < 3.0:
+        while (len(rh) >= 2 and rh[0]["player"] == rh[1]["player"] and (rh[1]["k"] - rh[0]["k"]) / fps < 3.0
+               and _stayed_near(rh[0], rh[1], ball)):
             rh.pop(0)
         clean = []
         for h in rh:
@@ -366,7 +383,7 @@ def classify_shots(hits, ball, fps, court, H):
         bh = max(1.0, y2 - y1)
         fx, fy = (x1 + x2) / 2, (y1 + y2) / 2
         d = np.hypot(seg[:, 0] - fx, seg[:, 1] - fy) / bh
-        return float(np.median(d)) > 2.5
+        return float(np.median(d)) > 1.0
 
     def prev_far(h):
         # the shot before came from the other end of the court
