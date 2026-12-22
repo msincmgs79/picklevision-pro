@@ -340,9 +340,12 @@ def resolve(p1, player_names: dict | None = None):
             continue
         n_cross = crossings[pi - 1] if pi - 1 < len(crossings) else 0
         cands_by = {}
+        colour_by = {}
         for perm in itertools.permutations(range(len(people)), min(len(ids), len(people))):
             ok = True
             cost = 0.0
+            colour = 0.0  # clothing colour only, no continuity bonus
+            raw = 0.0
             for i in range(len(perm)):
                 for j in range(i + 1, len(perm)):
                     if (ids[i]["group"] == ids[j]["group"]) != (people[perm[i]]["team"] == people[perm[j]]["team"]):
@@ -357,7 +360,11 @@ def resolve(p1, player_names: dict | None = None):
                 per = people[perm[i]]
                 rs, rw = per["res"]
                 tmpl_res = rs / rw if rs is not None and rw > 0 else None
-                cost += 0.35 * _bhatt(x["hist"], per["tmpl"].get(x["near"])) + 0.65 * res_dist(x["res"], tmpl_res)
+                b = _bhatt(x["hist"], per["tmpl"].get(x["near"]))
+                c = 0.35 * b + 0.65 * res_dist(x["res"], tmpl_res)
+                cost += c
+                colour += c
+                raw += b
                 if per["tids"] & {c["tid"] for c in x["pieces"]}:
                     cost -= 0.4
                 # Short break: people are still roughly where they were.
@@ -370,6 +377,11 @@ def resolve(p1, player_names: dict | None = None):
                 switched.append(per["near"] != x["near"])
             is_switch = sum(switched) * 2 > len(switched)
             key = "sw" if is_switch else "stay"
+            if key == "stay":
+                # Same end as before: compare the plain colours; the end-neutral
+                # ones are only needed when people have changed ends.
+                cost += raw - colour
+            colour_by[key] = min(colour_by.get(key, 9e9), colour)
             if key not in cands_by or cost < cands_by[key][0]:
                 cands_by[key] = (cost, perm)
         # Keep everyone at the same end unless there is clear evidence of an end
@@ -378,7 +390,10 @@ def resolve(p1, player_names: dict | None = None):
         stay, sw = cands_by.get("stay"), cands_by.get("sw")
         if stay and sw:
             margin = 0.0 if n_cross >= 2 else 0.12 * len(ids)
-            best = sw if sw[0] < stay[0] - margin else stay
+            # Decide on colour alone: a track that runs a few seconds past the cut
+            # (players finishing the point before they walk round) is not evidence
+            # that nobody changed ends.
+            best = sw if colour_by["sw"] < colour_by["stay"] - margin else stay
         else:
             best = stay or sw
         if best is None:
