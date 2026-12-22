@@ -307,6 +307,9 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
                and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"])
                and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
             rh.pop(0)
+        # the server bouncing the ball before serving: same player again within 3 s
+        while len(rh) >= 2 and rh[0]["player"] == rh[1]["player"] and (rh[1]["k"] - rh[0]["k"]) / fps < 3.0:
+            rh.pop(0)
         clean = []
         for h in rh:
             if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
