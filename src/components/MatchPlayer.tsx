@@ -882,6 +882,29 @@ export default function MatchPlayer({
         </div>
       </div>
 
+      <Link
+        href={`/matches/${match.id}/vision`}
+        className="card mv-entry"
+        style={{
+          marginTop: 12,
+          display: "flex",
+          alignItems: "center",
+          gap: 14,
+          padding: "14px 16px",
+          borderColor: "rgba(163,230,53,0.45)",
+          background: "linear-gradient(90deg, rgba(163,230,53,0.12), rgba(129,140,248,0.08))",
+          textDecoration: "none",
+          color: "inherit",
+        }}
+      >
+        <span aria-hidden="true" style={{ fontSize: 22, lineHeight: 1 }}>✦</span>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <strong style={{ display: "block", fontSize: 15 }}>Watch with Match Vision <span className="badge" style={{ fontSize: 10, marginLeft: 6, verticalAlign: "middle" }}>BETA</span></strong>
+          <span className="muted" style={{ fontSize: 12.5 }}>AI player tracking, speed, distance, heatmaps and rally stats over your video.</span>
+        </span>
+        <span className="btn btn-sm btn-primary" style={{ flexShrink: 0 }}>Open →</span>
+      </Link>
+
       {pdfError && (
         <div className="card" style={{ marginTop: 12, borderColor: "rgba(248,113,113,0.4)", display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center" }}>
           <span style={{ fontSize: 13, color: "var(--poor)" }}>{pdfError}</span>

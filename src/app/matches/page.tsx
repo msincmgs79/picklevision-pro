@@ -57,7 +57,8 @@ export default async function MatchesPage() {
       ) : (
         <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginTop: 4 }}>
           {matches.map((m: any) => (
-            <Link key={m.id} href={`/matches/${m.id}`} className="card" style={{ display: "block", padding: 14 }}>
+            <div key={m.id} className="card" style={{ padding: 14, display: "flex", flexDirection: "column" }}>
+            <Link href={`/matches/${m.id}`} style={{ display: "block", color: "inherit", textDecoration: "none" }}>
               <div
                 style={{
                   height: 130,
@@ -82,6 +83,11 @@ export default async function MatchesPage() {
                 {m.recorded_at || "—"} {m.score ? `· ${m.score}` : ""}
               </div>
             </Link>
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <Link href={`/matches/${m.id}`} className="btn btn-sm" style={{ flex: 1, justifyContent: "center" }}>▶ Watch</Link>
+              <Link href={`/matches/${m.id}/vision`} className="btn btn-sm btn-primary" style={{ flex: 1, justifyContent: "center" }} title="AI player tracking, stats and heatmaps">✦ Match Vision</Link>
+            </div>
+            </div>
           ))}
         </div>
       )}
