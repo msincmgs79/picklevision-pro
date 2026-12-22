@@ -41,7 +41,7 @@ export interface VisionTimeline {
   seriesHz: number;
   series: Record<string, VisionSeries>;
   intensity: Partial<Record<"A" | "B", number[]>>;
-  meta: { worker: string; segModel: string; ballModel: string; seconds?: number; generatedAt?: string };
+  meta: { worker: string; segModel: string; ballModel: string; seconds?: number; generatedAt?: string; ballCoverage?: number };
 }
 
 export interface VisionJob {
@@ -153,4 +153,12 @@ export function fmtClock(s: number): string {
   const m = Math.floor(s / 60);
   const sec = s - m * 60;
   return `${String(m).padStart(2, "0")}:${sec.toFixed(1).padStart(4, "0")}`;
+}
+
+// Too little ball tracking to trust rallies and shots (measured: a video with the
+// ball seen in <~15% of frames gave no usable rallies).
+export const MIN_BALL_COVERAGE = 0.15;
+export function ballDataOk(tl: VisionTimeline): boolean {
+  const c = tl.meta?.ballCoverage;
+  return tl.meta?.ballModel !== "none" && (c == null || c >= MIN_BALL_COVERAGE);
 }

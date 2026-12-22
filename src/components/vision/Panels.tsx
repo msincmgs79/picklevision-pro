@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   TEAM_COLOR,
+  ballDataOk,
   countUpTo,
   fmtClock,
   type Derived,
@@ -16,12 +17,14 @@ const MAX_GAUGE = 20; // km/h at full arc
 export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null }) {
   const shotsSoFar = inPlay && rally ? tl.hits.filter((h) => h.rally === rally.n && h.t <= t) : [];
   const teamOf = (pid: string) => tl.players.find((p) => p.id === pid)?.team || "A";
-  if (!tl.rallies.length) {
+  if (!tl.rallies.length || !ballDataOk(tl)) {
     return (
       <div className="mv-card mv-rally">
         <div>
           <div className="state">Playback</div>
-          <div className="mv-sub">Rally detection needs the ball model. Player stats still work.</div>
+          <div className="mv-sub">
+            Not enough ball data in this video for rallies and shots. Player speed, distance and heatmaps still work.
+          </div>
         </div>
       </div>
     );
@@ -285,6 +288,14 @@ export function ShotDNA({ tl, d, t }: { tl: VisionTimeline; d: Derived; t: numbe
   };
   const poly = (arr: number[]) => arr.map((v, i) => pt(i, 0.08 + 0.92 * (v / max)).map((n) => n.toFixed(1)).join(",")).join(" ");
   const tot = (k: "A" | "B") => counts[k].reduce((a, b) => a + b, 0);
+  if (!ballDataOk(tl)) {
+    return (
+      <div className="mv-card mv-dna">
+        <h3>Shot DNA</h3>
+        <div className="mv-sub">Not enough ball data in this video to read shot types.</div>
+      </div>
+    );
+  }
   return (
     <div className="mv-card mv-dna">
       <h3>Shot DNA <span className="mv-chip" title="Shot types are early AI estimates">Beta</span></h3>

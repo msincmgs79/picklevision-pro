@@ -281,11 +281,11 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     for a, b in segs:
         rh = [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
         # leading same-team run = pre-serve bounces: keep the last one as the serve
-        # only quick runs (bounce rhythm, < 1.2 s apart): a long same-team run means
+        # only quick runs (bounce rhythm, < 1.5 s apart): a long same-team run means
         # the other team's hits were missed, not that these are pre-serve bounces
         while (len(rh) >= 2 and team_of.get(rh[0]["player"]) is not None
                and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"])
-               and (rh[1]["k"] - rh[0]["k"]) / fps < 1.2):
+               and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
             rh.pop(0)
         clean = []
         for h in rh:

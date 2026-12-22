@@ -106,6 +106,8 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "procFps": round(p1.proc_fps, 3),
         "audioOnsets": int(len(audio_times)) if audio_times is not None else None,
         "avOffset": events[0].get("avOffset") if events else None,
+        # share of frames with a tracked ball; the app hides rally/shot panels when it's too low
+        "ballCoverage": round(float((~np.isnan(ball).any(1)).mean()), 3) if len(ball) else 0.0,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
