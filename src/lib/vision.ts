@@ -44,6 +44,16 @@ export interface VisionTimeline {
   meta: { worker: string; segModel: string; ballModel: string; seconds?: number; generatedAt?: string; ballCoverage?: number };
 }
 
+// Shot types the rally card names out loud. The others show as a plain "Shot",
+// because a wrong name is worse than none. Set from hand-checked accuracy on the
+// test clips; widen it only when a type measures well.
+export const NAMED_SHOT_TYPES = new Set<string>(["Serve", "Return", "Dink", "Volley"]);
+export const SHOT_FLASH_S = 2.5; // how long the card shows a shot after it's hit
+
+export function shotLabel(type: string | null | undefined): string {
+  return type && NAMED_SHOT_TYPES.has(type) ? type : "Shot";
+}
+
 export interface VisionJob {
   jobId: string;
   matchId: string;

@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  SHOT_FLASH_S,
   TEAM_COLOR,
   ballDataOk,
+  shotLabel,
   countUpTo,
   fmtClock,
   type Derived,
@@ -14,9 +16,15 @@ import {
 
 const MAX_GAUGE = 20; // km/h at full arc
 
-export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null }) {
+export function RallyCard({ tl, t, inPlay, rally, next, names = {} }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null; names?: Record<string, string> }) {
   const shotsSoFar = inPlay && rally ? tl.hits.filter((h) => h.rally === rally.n && h.t <= t) : [];
   const teamOf = (pid: string) => tl.players.find((p) => p.id === pid)?.team || "A";
+  const last = shotsSoFar[shotsSoFar.length - 1];
+  const current = last && t - last.t <= SHOT_FLASH_S ? last : null;
+  const who = (pid: string) => {
+    const n = names[pid] || tl.players.find((p) => p.id === pid)?.name;
+    return n && n !== pid ? `${pid} ${n.split(" ")[0]}` : pid;
+  };
   if (!tl.rallies.length || !ballDataOk(tl)) {
     return (
       <div className="mv-card mv-rally">
@@ -38,10 +46,18 @@ export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; 
         <div className="mv-sub">
           {inPlay && rally ? `${fmtClock(t - rally.start)} · ${shotsSoFar.length} shot${shotsSoFar.length === 1 ? "" : "s"}` : next ? `Next rally in ${Math.max(0, next.start - t).toFixed(0)} s` : rally ? `${rally.shots} shots last rally` : ""}
         </div>
+        {inPlay && current && (
+          <div className="mv-now" key={current.t} aria-live="polite">
+            <b>{shotLabel(current.type)}</b>
+            <span className="tag" style={{ background: TEAM_COLOR[teamOf(current.p) as "A" | "B"] }}>
+              {who(current.p)}
+            </span>
+          </div>
+        )}
         {inPlay && (
           <div className="mv-shots">
             {shotsSoFar.map((h, i) => (
-              <i key={i} style={{ background: TEAM_COLOR[teamOf(h.p) as "A" | "B"] }} title={`${h.type || "Shot"} · ${h.p}`} />
+              <i key={i} style={{ background: TEAM_COLOR[teamOf(h.p) as "A" | "B"] }} title={`${shotLabel(h.type)} · ${h.p}`} />
             ))}
           </div>
         )}
