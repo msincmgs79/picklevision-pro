@@ -153,20 +153,16 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
                                track_activation_threshold=0.3, high_conf_det_threshold=0.5,
                                minimum_consecutive_frames=2)
     total = max(1, int(info["frames"] / reader.step))
-    whole = getattr(ball_det, "tracker", None)  # ball tracker that reads the video in its own pass
-    share = 0.75 if whole else 1.0  # of this stage's progress bar
+    share = 0.75  # of this stage's progress bar; the ball tracker's own pass is the rest
 
     obs: list[Obs] = []
     tracks: dict[int, TrackInfo] = {}
-    ball: list = []
     buf: list = []
 
     def flush():
         if not buf:
             return
         frames = [f for _, f in buf]
-        balls = ball_det(frames) if ball_det.available else [[] for _ in frames]
-        ball.extend(balls)
         seg_idx = [i for i, (k, _) in enumerate(buf) if k % seg_every == 0]
         if seg_idx:
             people_lists = segmenter([frames[i] for i in seg_idx])
@@ -222,9 +218,8 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
             if progress and n % 30 == 0:
                 progress(share * min(1.0, n / total))
     flush()
-    if whole:
-        ball = whole(path, src_fps, min(PROC_FPS, src_fps), n,
-                     (lambda f: progress(share + (1 - share) * f)) if progress else None)
+    ball = ball_det.tracker(path, src_fps, min(PROC_FPS, src_fps), n,
+                            (lambda f: progress(share + (1 - share) * f)) if progress else None)
     if progress:
         progress(1.0)
     return Pass1(proc_fps, seg_every, n, W, H, obs, tracks, ball, segmenter.name, ball_det.name)

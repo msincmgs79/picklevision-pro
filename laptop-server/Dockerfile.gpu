@@ -1,6 +1,7 @@
 # PickleVision analysis API — laptop (NVIDIA GPU) build.
-# Same code as the Railway service (backend branch, railway/), with the CUDA build
-# of PyTorch instead of the CPU one. Build context = a checkout of the backend branch.
+# The backend branch's code (railway/main.py) with the CUDA build of PyTorch, and with
+# its Ultralytics models replaced by our ball tracker and RF-DETR (detectors.py).
+# Build context = a checkout of the backend branch.
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -10,9 +11,10 @@ RUN apt-get update && apt-get install -y \
     libsm6 \
     libxext6 \
     libxrender-dev \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY railway/requirements.txt .
+COPY --from=kit requirements.txt .
 
 # PyPI's Linux torch wheels are the CUDA build and bring their own CUDA runtime
 # (nvidia-* packages); the host only needs a current NVIDIA driver + Docker
@@ -21,20 +23,11 @@ RUN pip install --no-cache-dir torch torchvision
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY railway/main.py .
-COPY railway/models/best.pt ./models/best.pt
+COPY --from=kit detectors.py LICENSE-TrackNetV3 ./
 
-# main.py hard-codes device="cpu" for both YOLO models. Make it env-driven at build
-# time WITHOUT touching the backend branch (Railway keeps running unchanged).
-# INFER_DEVICE=0 -> first GPU; INFER_DEVICE=cpu -> identical to Railway.
-# Fails the build if the pattern disappears, so a backend change can't silently
-# leave the laptop on CPU.
-RUN grep -q 'device="cpu"' main.py \
- && sed -i 's/device="cpu"/device=os.getenv("INFER_DEVICE", "cpu")/g' main.py \
- && ! grep -q 'device="cpu"' main.py
-
-# No Roboflow on the laptop. Ball (models/best.pt) and person (yolo11n.pt) detection
-# already run in-process; the only remaining dependency is that /players and
-# /player-breakdown refuse to start ("Roboflow is not configured.") when
+# No Roboflow on the laptop. Ball and person detection run in-process
+# (detectors.py); the only remaining dependency is that /players and /player-breakdown
+# refuse to start ("Roboflow is not configured.") when
 # ROBOFLOW_API_KEY is empty, even though they use the local person model. Relax that
 # gate to "only when local person detection is off". Fails the build if the line
 # changes upstream, so this can't silently stop applying.
@@ -46,15 +39,23 @@ RUN test "$(grep -c 'if not ROBOFLOW_API_KEY:' main.py)" = "2" \
 # Accuracy fixes for the per-player cards (see patches/*.py for the why). Each
 # script exits non-zero if the code it targets has changed, failing the build.
 COPY --from=kit patches/ /tmp/patches/
-RUN python /tmp/patches/player_slots_track.py main.py \
+RUN python /tmp/patches/replace_ultralytics.py main.py \
+ && python /tmp/patches/player_slots_track.py main.py \
  && python /tmp/patches/rating_anchor.py main.py \
  && python /tmp/patches/sync_handlers.py main.py \
  && python /tmp/patches/download_cache.py main.py \
  && python /tmp/patches/parallel_download.py main.py \
  && python /tmp/patches/at_kitchen_line.py main.py
 
-# Pre-download the stock person model so first request isn't slow / offline-safe.
-RUN python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')" && test -f /app/yolo11n.pt
+# Bake the RF-DETR player weights in, so the first request isn't slow and a running
+# server never depends on a download. The ball weights are mounted (docker-compose.yml).
+ARG PERSON_MODEL_SIZE=small
+ENV PERSON_MODEL_SIZE=${PERSON_MODEL_SIZE} PERSON_WEIGHTS=/weights/rf-detr-person.pth BALL_MODEL_PATH=/models/tracknet-pv1.pt
+RUN mkdir -p /weights && curl -fsSL -o ${PERSON_WEIGHTS} https://storage.googleapis.com/rfdetr/${PERSON_MODEL_SIZE}_coco/checkpoint_best_regular.pth \
+ && python -c "import detectors, numpy as np; detectors.DEVICE='cpu'; detectors.find_people(np.zeros((480, 640, 3), np.uint8))"
+
+# Licence gate: this image must not contain Ultralytics (AGPL-3.0).
+RUN ! pip show ultralytics >/dev/null 2>&1 && ! grep -rqi ultralytics main.py && ! find / -xdev \( -name 'yolo*.pt' -o -name best.pt \) | grep -q .
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

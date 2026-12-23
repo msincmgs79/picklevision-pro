@@ -23,6 +23,8 @@ services:
       VIDEO_CACHE_MAX_BYTES: "42949672960" # 40 GB, oldest evicted first
     volumes:
       - video-cache:/vcache
+      # Our ball tracker's weights (not in git; the same file Match Vision uses).
+      - "${BALL_MODEL_FILE:-../models/tracknet-pv1.pt}:/models/tracknet-pv1.pt:ro"
     extra_hosts:
       # Belt and braces: even if a code path tried Roboflow, it can't reach it.
       - "detect.roboflow.com:0.0.0.0"

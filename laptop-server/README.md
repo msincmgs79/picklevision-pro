@@ -1,17 +1,18 @@
 # PickleVision analysis API on the laptop (RTX 4070)
 
-This runs the **same backend as Railway** (`backend` branch, `railway/`) on the laptop's
-GPU, and gives it a public https address. **Nothing here changes Railway or Vercel.** The
+This runs the backend (`backend` branch, `railway/`) on the laptop's GPU, with our own
+models instead of the Ultralytics ones, and gives it a public https address. **Nothing here changes Railway or Vercel.** The
 live app keeps using Railway until the cut-over step in `docs/local-gpu-plan.md`.
 
 ## What's here
 | File | What it does |
 |---|---|
-| `Dockerfile.gpu` | The Railway Dockerfile with the CUDA build of PyTorch, and the models' hard-coded `device="cpu"` made switchable (`INFER_DEVICE`) at build time |
+| `Dockerfile.gpu` | The Railway Dockerfile with the CUDA build of PyTorch, and Ultralytics replaced at build time (`patches/replace_ultralytics.py`) |
+| `detectors.py` | Ball and player finding: our TrackNetV3-style tracker (MIT) and RF-DETR (Apache-2.0) |
 | `docker-compose.yml` | Runs it with the GPU, `restart: always`, on `127.0.0.1:8000` only |
 | `.env.example` | Settings (only the Gemini key is secret; copy to `.env`; never commit it) |
 
-**No Roboflow.** Ball and player detection run on the laptop's own models (`models/best.pt` = PickleVision v1, `yolo11n.pt` for people). The compose file forces local mode, empties the Roboflow key and blocks Roboflow's hosts. The build also relaxes a leftover check that made Player coverage and Player ratings refuse to run without a Roboflow key, even though they already use the local person model.
+**No Roboflow.** Ball and player detection run on the laptop's own models (`detectors.py`: our ball tracker, and RF-DETR for people). The compose file forces local mode, empties the Roboflow key and blocks Roboflow's hosts. The build also relaxes a leftover check that made Player coverage and Player ratings refuse to run without a Roboflow key, even though they already use the local person model.
 | `setup.ps1` | Checks driver, Docker and GPU, pulls the backend code, builds, starts, health-checks, confirms CUDA |
 | `funnel.ps1` | Free public address through Tailscale Funnel (`https://<laptop>.<tailnet>.ts.net`) |
 | `CLOUDFLARE-TUNNEL.md` | Swap to `https://api.<your-domain>` once a domain is on Cloudflare |
@@ -52,5 +53,4 @@ Railway is set to sleep when idle, so the first call can take a while to wake it
 
 ## Tested
 Built and started on Linux (no GPU there): the image builds, the device patch applies,
-`/health` answers, and the PickleVision v1 ball model loads and runs. **Not yet tested on
-the RTX 4070**: the first real GPU run happens when `setup.ps1` runs on the laptop.
+`/health` answers, and both models load and run.

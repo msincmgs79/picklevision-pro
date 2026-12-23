@@ -246,7 +246,7 @@ def health():
 
     return {"ok": True, "service": "match-vision", "version": __version__, "gpu": gpu,
             "auth": "supabase" if (REQUIRE_AUTH and SUPABASE_URL and SUPABASE_ANON_KEY) else ("off" if not REQUIRE_AUTH else "missing"),
-            "encoder": encoder()[1], "ballModel": os.path.exists(os.getenv("BALL_MODEL", "/models/best.pt")),
+            "encoder": encoder()[1], "ballModel": os.path.exists(os.getenv("BALL_MODEL", "/models/tracknet-pv1.pt")),
             "queue": _q.qsize()}
 
 
