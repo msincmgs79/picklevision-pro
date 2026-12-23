@@ -440,8 +440,11 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     return out
 
 
-def classify_shots(hits, ball, fps, court, H):
-    """Rule-based shot types. Rough by design; labelled 'estimated' in the app."""
+def classify_shots(hits, ball, fps, court, H, in_play=None):
+    """Rule-based shot types. Rough by design; labelled 'estimated' in the app.
+
+    in_play: the ball without the frames where a player holds it (see held_frames)."""
+    in_play = ball if in_play is None else in_play
     speeds = []
     w = max(2, int(fps * 0.3))
     for h in hits:
@@ -462,7 +465,7 @@ def classify_shots(hits, ball, fps, court, H):
         # Before a serve the ball is in the server's hand or bouncing at their feet.
         # If it was far from the hitter just before, it came over the net.
         k, o = h["k"], h["o"]
-        seg = ball[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]
+        seg = in_play[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]  # a held ball did not come over
         seg = seg[~np.isnan(seg).any(1)]
         if len(seg) < 3:
             return False

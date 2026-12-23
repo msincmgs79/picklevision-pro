@@ -110,7 +110,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     activity = ball_activity(in_play, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
     rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players}, activity, ball=ball)
     hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
-    classify_shots(hits, ball, p1.proc_fps, court, info["height"])
+    classify_shots(hits, ball, p1.proc_fps, court, info["height"], in_play)
     moves = {pid: movement(tr, p1.proc_fps) for pid, tr in tracks.items()}
     thumbs = {}
     for p in players:
