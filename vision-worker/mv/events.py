@@ -245,6 +245,48 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
     return events
 
 
+def held_frames(ball, fps, players_at, min_s=0.6, spread=0.3, release_s=0.2):
+    """Frames where a player is holding the ball (or a shoe, wristband or cap is
+    mistaken for it): it stays at the same spot on the body, wherever the player goes.
+    In play the ball crosses the body in a moment, so its place on the body changes."""
+    n = len(ball)
+    win = max(3, int(round(fps * min_s)))
+    rel = {}
+    for k in range(n):
+        if np.isnan(ball[k]).any():
+            continue
+        x, y = ball[k]
+        for pid, o in players_at(k):
+            x1, y1, x2, y2 = o.box
+            w, h = x2 - x1, max(1.0, y2 - y1)
+            if x1 - 0.35 * w <= x <= x2 + 0.35 * w and y1 - 0.15 * h <= y <= y2 + 0.08 * h:
+                rel.setdefault(pid, np.full((n, 2), np.nan, np.float32))[k] = ((x - (x1 + x2) / 2) / h, (y - y1) / h)
+    held = np.zeros(n, bool)
+    seen = ~np.isnan(ball).any(1)
+    for r in rel.values():
+        on = ~np.isnan(r[:, 0])
+        for k in np.nonzero(on)[0]:
+            s = slice(k, k + win)
+            m = on[s]
+            if k + win > n or m.sum() < 0.6 * win or (seen[s] & ~m).any():
+                continue
+            q = r[s][m]
+            if (q.max(0) - q.min(0)).max() <= spread:
+                held[s] = True
+    rel_n = int(round(fps * release_s))  # the hit that ends a hold (a serve) stays
+    k = 0
+    while k < n:
+        if held[k]:
+            j = k
+            while j < n and held[j]:
+                j += 1
+            held[max(k, j - rel_n):j] = False
+            k = j
+        else:
+            k += 1
+    return held
+
+
 def ball_activity(ball, fps, W):
     """Per-frame 0..1 'ball in play' score: share of the last ~1 s with a moving ball."""
     n = len(ball)

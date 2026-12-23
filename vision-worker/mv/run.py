@@ -15,7 +15,7 @@ import numpy as np
 from . import __version__
 from .analyze import run_pass1
 from .court import Court
-from .events import ball_activity, classify_shots, clean_ball, detect_events, pick_ball, rallies_from_hits
+from .events import ball_activity, classify_shots, clean_ball, detect_events, held_frames, pick_ball, rallies_from_hits
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
@@ -97,9 +97,17 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         audio_times, _ = onsets(path)
     events = (detect_events(ball, p1.proc_fps, info["width"], players_near, court, audio_times)
               if p1.ball_name != "none" else [])
+    in_play = ball
+    if p1.ball_name.startswith("tracknet"):
+        # This tracker also follows a ball that is carried or passed between points: not in play.
+        # (With the older detector the same rule loses real shots.)
+        held = held_frames(ball, p1.proc_fps, players_at)
+        events = [e for e in events if e["kind"] != "hit" or not held[e["k"]]]
+        in_play = ball.copy()
+        in_play[held] = np.nan
     hits = [e for e in events if e["kind"] == "hit"]
     bounces = [e for e in events if e["kind"] == "bounce"]
-    activity = ball_activity(ball, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
+    activity = ball_activity(in_play, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
     rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players}, activity, ball=ball)
     hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
     classify_shots(hits, ball, p1.proc_fps, court, info["height"])

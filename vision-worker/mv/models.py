@@ -99,6 +99,9 @@ class BallDetector:
     uses today) through Ultralytics when BALL_MODEL points at it. Ultralytics is
     AGPL-3.0: this is a stop-gap until the TrackNetV3 (MIT) swap. With no model,
     ball features are switched off and the rest of Match Vision still works.
+
+    BALL_BACKEND=tracknet uses our own TrackNetV3-style tracker instead (mv/tracknet.py);
+    BALL_MODEL must then point at its weights. It reads the whole video itself: `tracker`.
     """
 
     def __init__(self):
@@ -107,8 +110,18 @@ class BallDetector:
         self.conf = float(os.getenv("BALL_CONF", "0.20"))
         self.max_area = float(os.getenv("BALL_MAX_AREA", "4000"))
         self.model = None
+        self.tracker = None
         self.name = "none"
-        if os.path.exists(self.path):
+        backend = os.getenv("BALL_BACKEND", "yolo").lower()
+        if backend not in ("yolo", "tracknet"):
+            raise ValueError(f"unknown BALL_BACKEND {backend}")
+        if backend == "tracknet":
+            from .tracknet import BallTracker  # noqa: WPS433
+
+            # A missing or wrong file must stop the job, not quietly give a match with no ball.
+            self.tracker = BallTracker(self.path, float(os.getenv("BALL_TRACKNET_CONF", "0.4")), DEVICE)
+            self.name = "tracknet-v3-pv1"
+        elif os.path.exists(self.path):
             try:
                 from ultralytics import YOLO  # noqa: WPS433
 
