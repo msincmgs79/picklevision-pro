@@ -27,7 +27,7 @@ _dev = os.getenv("INFER_DEVICE", "cpu").strip().lower()
 DEVICE = "cpu" if _dev == "cpu" else f"cuda:{_dev}" if _dev.isdigit() else _dev
 
 BALL_MODEL_PATH = os.getenv("BALL_MODEL_PATH", "/models/tracknet-pv1.pt")
-BALL_CONF = float(os.getenv("BALL_CONF", "0.4"))
+BALL_CONF = float(os.getenv("BALL_CONF", "0.5"))
 BALL_BATCH = int(os.getenv("BALL_BATCH", "2"))
 
 PERSON_MODEL_SIZE = os.getenv("PERSON_MODEL_SIZE", "small").strip().lower()
