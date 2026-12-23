@@ -364,7 +364,7 @@ export default function MatchVision({
           </div>
         </div>
         <div className="mv-side">
-          <RallyCard tl={tl} t={t} inPlay={inPlay} rally={rally} next={next} names={names} />
+          <RallyCard tl={tl} t={t} inPlay={inPlay} rally={rally} next={next} />
           <PlayerCards tl={tl} d={d} idx={idx} t={t} names={names} />
           <CourtHeatmap tl={tl} idx={idx} />
         </div>

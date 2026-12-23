@@ -16,15 +16,11 @@ import {
 
 const MAX_GAUGE = 20; // km/h at full arc
 
-export function RallyCard({ tl, t, inPlay, rally, next, names = {} }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null; names?: Record<string, string> }) {
+export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null }) {
   const shotsSoFar = inPlay && rally ? tl.hits.filter((h) => h.rally === rally.n && h.t <= t) : [];
   const teamOf = (pid: string) => tl.players.find((p) => p.id === pid)?.team || "A";
   const last = shotsSoFar[shotsSoFar.length - 1];
   const current = last && t - last.t <= SHOT_FLASH_S ? last : null;
-  const who = (pid: string) => {
-    const n = names[pid] || tl.players.find((p) => p.id === pid)?.name;
-    return n && n !== pid ? `${pid} ${n.split(" ")[0]}` : pid;
-  };
   if (!tl.rallies.length || !ballDataOk(tl)) {
     return (
       <div className="mv-card mv-rally">
@@ -50,7 +46,7 @@ export function RallyCard({ tl, t, inPlay, rally, next, names = {} }: { tl: Visi
           <div className="mv-now" key={current.t} aria-live="polite">
             <b>{shotLabel(current.type)}</b>
             <span className="tag" style={{ background: TEAM_COLOR[teamOf(current.p) as "A" | "B"] }}>
-              {who(current.p)}
+              {current.p}
             </span>
           </div>
         )}
