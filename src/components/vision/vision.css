@@ -68,6 +68,7 @@
   .mv-grid { display: flex; flex-direction: column; align-items: stretch; }
   .mv-main, .mv-side, .mv-row3 { display: contents; }
   .mv-video { order: 1; }
+  .mv-score { order: 2; }
   .mv-rally { order: 2; }
   .mv-players-card { order: 3; }
   .mv-flow { order: 4; }
@@ -84,3 +85,21 @@
   .mv-rally .num { font-size: 36px; }
   .mv-banner { font-size: 10px; top: 8px; }
 }
+
+.mv-score-main .team { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-weight: 800; }
+.mv-score-main .team i { width: 10px; height: 10px; border-radius: 50%; }
+.mv-score-main .team b { margin-left: auto; font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+.mv-score-main .team.srv span::after { content: " ●"; color: #c6fb50; font-size: 10px; vertical-align: middle; }
+.mv-score-call { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+.mv-score-call .btns { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-top: 6px; }
+.mv-score-call button { border: 1px solid var(--border-light); background: #0d1426; color: var(--text); border-radius: 10px; padding: 10px 8px; font-weight: 800; font-size: 13px; cursor: pointer; }
+.mv-score-call button:not(.skip) { border-color: var(--c); }
+.mv-score-call button.on:not(.skip) { background: var(--c); color: #0b0f19; }
+.mv-score-call button.skip { font-size: 11px; color: var(--text-muted); }
+.mv-score-call button.skip.on { background: #25304b; color: var(--text); }
+.mv-score-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; min-height: 16px; }
+.mv-link { background: none; border: 0; padding: 0; color: #c6fb50; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.mv-score-set { margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+.mv-score-set summary { cursor: pointer; }
+.mv-score-set label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.mv-score-set select { background: #0d1426; color: var(--text); border: 1px solid var(--border-light); border-radius: 6px; padding: 4px; }
