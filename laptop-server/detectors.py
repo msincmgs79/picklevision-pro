@@ -35,7 +35,10 @@ PERSON_WEIGHTS = os.getenv("PERSON_WEIGHTS", "")   # pinned file; empty = rfdetr
 PERSON_CONF = float(os.getenv("PERSON_CONF", "0.4"))
 
 SEQ = 8      # frames the ball model looks at together
-BEFORE = 4   # of which this many come before the frame we want
+SHIFT = 4    # each moment is looked at twice, in two groups this many frames apart
+SPAN = SEQ + SHIFT   # frames read around each moment...
+BEFORE = 6           # ...of which this many come before it
+BRIDGE = 3   # ball not seen in the wanted frame: use the frames up to this far either side
 
 
 # ---------------------------------------------------------------- ball ----
@@ -124,9 +127,38 @@ def _best(p):
     return x0 + float((r * gx).sum() / t), y0 + float((r * gy).sum() / t), v
 
 
+def _near_court(corners, max_ft, size, fx, fy):
+    """1 where a spot in the heat map lies within max_ft of the court (seen as a spot on
+    the ground), 0 elsewhere. Same rule main.py uses to throw points away afterwards;
+    using it first means a logo on the wall can't hide the real ball."""
+    H = cv2.getPerspectiveTransform(np.float32(corners), np.float32([[0, 0], [20, 0], [20, 44], [0, 44]]))
+    x, y = np.meshgrid((np.arange(size[0]) + 0.5) * fx - 0.5, (np.arange(size[1]) + 0.5) * fy - 0.5)
+    g = cv2.perspectiveTransform(np.stack([x, y], -1).reshape(1, -1, 2).astype(np.float32), H)[0]
+    off = np.hypot(np.maximum(0, np.maximum(-g[:, 0], g[:, 0] - 20)), np.maximum(0, np.maximum(-g[:, 1], g[:, 1] - 44)))
+    return torch.from_numpy((off <= max_ft).reshape(size[1], size[0]).astype(np.float32)).to(DEVICE)
+
+
+def _at(maps, pos):
+    """Ball in frame `pos` of a run of heat maps. A fast ball is often blurred away in one
+    frame but clear just before and after it, so then its place is read off the line between."""
+    b = _best(maps[pos])
+    if b:
+        return b
+    a = next(((i, q) for i in range(pos - 1, max(-1, pos - BRIDGE - 1), -1) if (q := _best(maps[i]))), None)
+    c = next(((i, q) for i in range(pos + 1, min(len(maps), pos + BRIDGE + 1)) if (q := _best(maps[i]))), None)
+    if not a or not c:
+        return None
+    (i, p), (j, q) = a, c
+    if np.hypot(q[0] - p[0], q[1] - p[1]) > 40 * (j - i):   # faster than any shot: two different things
+        return None
+    f = (pos - i) / (j - i)
+    return p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1]), min(p[2], q[2])
+
+
 @torch.no_grad()
-def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None):
+def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None, max_ft=18.0):
     """Ball position on every `step`-th frame from start_sec, at most max_samples of them.
+    With the 4 court corners given, only spots within max_ft of the court count.
 
     Returns (samples, w, h); samples = [(frame index since start_sec, seconds,
     (x, y, conf) or None)]. Only the frames the model needs are decoded, and at
@@ -144,9 +176,10 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None):
             cap.set(cv2.CAP_PROP_POS_MSEC, start_sec * 1000.0)
         size = None
         court = None
+        near = None
         frames: dict = {}     # frame index -> small frame
         times: dict = {}
-        waiting: list = []    # (sample index, its 8 frame indexes)
+        waiting: list = []    # (sample index, its SPAN frame indexes)
         batch: list = []
         out: list = []
         nxt = idx = 0
@@ -154,21 +187,25 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None):
         def run():
             if not batch:
                 return
-            x = np.stack([np.concatenate([court, *fs], axis=2) for _, _, fs in batch])
+            x = np.stack([np.concatenate([court, *fs[s:s + SEQ]], axis=2) for _, _, fs in batch for s in (0, SHIFT)])
             x = torch.from_numpy(x).to(DEVICE).permute(0, 3, 1, 2).float() / 255
             with _ball_lock, torch.autocast("cuda", enabled=DEVICE.startswith("cuda")):
                 z = net(x)
             z = torch.sigmoid(z.float())
             fx, fy = w / size[0], h / size[1]
-            for (k, pos, _), maps in zip(batch, z):
-                b = _best(maps[pos])
+            if near is not None:
+                z = z * near
+            for n, (k, pos, _) in enumerate(batch):
+                first, second = z[2 * n], z[2 * n + 1]
+                maps = torch.cat([first[:SHIFT], (first[SHIFT:] + second[:-SHIFT]) / 2, second[-SHIFT:]])
+                b = _at(maps, pos)
                 out.append((k, times.pop(k), b and ((b[0] + 0.5) * fx - 0.5, (b[1] + 0.5) * fy - 0.5, b[2])))
             batch.clear()
 
         def ready(sample):
             k, need = sample
             got = [frames[j] for j in need if j in frames]
-            got += [got[-1]] * (SEQ - len(got))   # the video ended: hold the last frame
+            got += [got[-1]] * (SPAN - len(got))   # the video ended: hold the last frame
             batch.append((k, need.index(k), got))
             if len(batch) >= BALL_BATCH:
                 run()
@@ -178,7 +215,7 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None):
             # the window for sample k starts BEFORE frames earlier, or at the start of the video
             while not ended and nxt < max_samples * step and max(nxt % gap, nxt - BEFORE * gap) <= idx:
                 a = max(nxt % gap, nxt - BEFORE * gap)
-                waiting.append((nxt, [a + i * gap for i in range(SEQ)]))
+                waiting.append((nxt, [a + i * gap for i in range(SPAN)]))
                 nxt += step
             if not cap.grab():
                 break
@@ -190,6 +227,11 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None):
                         h, w = f.shape[:2]
                         size = (768, 432) if w > h else (432, 768)
                         court = _empty_court(path, size)
+                        if corners is not None:
+                            try:
+                                near = _near_court(corners, max_ft, size, w / size[0], h / size[1])
+                            except (cv2.error, ValueError, TypeError) as e:
+                                log.warning("bad corners, ignoring: %s", e)
                     frames[idx] = cv2.resize(f, size, interpolation=cv2.INTER_AREA)
                     if any(idx == k for k, _ in waiting):
                         if end_sec is not None and t > end_sec:

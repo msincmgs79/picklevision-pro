@@ -67,16 +67,18 @@ def _frame_step(video_path, target_fps):
 
 
 def track_window_local(video_path, start_sec, window_sec,
-                       target_fps=ROBOFLOW_TARGET_FPS, max_frames=ROBOFLOW_MAX_FRAMES):
+                       target_fps=ROBOFLOW_TARGET_FPS, max_frames=ROBOFLOW_MAX_FRAMES, corners=None):
     """Windowed tracking with our own ball tracker."""
     found, w, h = find_ball(video_path, _frame_step(video_path, target_fps), max_frames,
-                            start_sec=max(0.0, start_sec), end_sec=start_sec + window_sec)
+                            start_sec=max(0.0, start_sec), end_sec=start_sec + window_sec, corners=corners,
+                            max_ft=INOUT_OFFCOURT_MAX)
     return _track_points(found, w, h), len(found)
 
 
-def track_full_local(video_path, target_fps, max_frames):
+def track_full_local(video_path, target_fps, max_frames, corners=None):
     """Full-video tracking with our own ball tracker."""
-    found, w, h = find_ball(video_path, _frame_step(video_path, target_fps), max_frames)
+    found, w, h = find_ball(video_path, _frame_step(video_path, target_fps), max_frames,
+                            corners=corners, max_ft=INOUT_OFFCOURT_MAX)
     return _track_points(found, w, h), len(found)
 
 
@@ -110,7 +112,11 @@ swap('''        frames, total_frames, video_fps, duration = sample_frames(video_
             raw = detect_balls(frames)
 ''', "/infer")
 swap("track_full(video_path, yolo_infer_safe, t_fps, FULL_MAX_FRAMES, workers=1)",
-     "track_full_local(video_path, t_fps, FULL_MAX_FRAMES)", "/track")
+     "track_full_local(video_path, t_fps, FULL_MAX_FRAMES, corners=court)", "/track full")
+swap("pts, scanned = track_window_local(video_path, start, window)",
+     "pts, scanned = track_window_local(video_path, start, window, corners=court)", "/track window")
+swap('        detector = "color"\n        if full:\n',
+     '        detector = "color"\n        court = request.corners if request.corners and len(request.corners) == 4 else None\n        if full:\n', "/track corners")
 swap("return yolo_person_infer(frame)",
      'return [p for p in find_people(frame) if p["conf"] >= PLAYERS_CONF_MIN]', "person_infer")
 swap('''            # Local model path: run serially in-process (torch already uses every
