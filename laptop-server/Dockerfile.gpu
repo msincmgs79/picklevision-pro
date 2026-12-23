@@ -1,0 +1,63 @@
+# PickleVision analysis API — laptop (NVIDIA GPU) build.
+# Same code as the Railway service (backend branch, railway/), with the CUDA build
+# of PyTorch instead of the CPU one. Build context = a checkout of the backend branch.
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    ffmpeg \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY railway/requirements.txt .
+
+# PyPI's Linux torch wheels are the CUDA build and bring their own CUDA runtime
+# (nvidia-* packages); the host only needs a current NVIDIA driver + Docker
+# Desktop's WSL2 GPU support. (Railway's Dockerfile forces the CPU-only build.)
+RUN pip install --no-cache-dir torch torchvision
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY railway/main.py .
+COPY railway/models/best.pt ./models/best.pt
+
+# main.py hard-codes device="cpu" for both YOLO models. Make it env-driven at build
+# time WITHOUT touching the backend branch (Railway keeps running unchanged).
+# INFER_DEVICE=0 -> first GPU; INFER_DEVICE=cpu -> identical to Railway.
+# Fails the build if the pattern disappears, so a backend change can't silently
+# leave the laptop on CPU.
+RUN grep -q 'device="cpu"' main.py \
+ && sed -i 's/device="cpu"/device=os.getenv("INFER_DEVICE", "cpu")/g' main.py \
+ && ! grep -q 'device="cpu"' main.py
+
+# No Roboflow on the laptop. Ball (models/best.pt) and person (yolo11n.pt) detection
+# already run in-process; the only remaining dependency is that /players and
+# /player-breakdown refuse to start ("Roboflow is not configured.") when
+# ROBOFLOW_API_KEY is empty, even though they use the local person model. Relax that
+# gate to "only when local person detection is off". Fails the build if the line
+# changes upstream, so this can't silently stop applying.
+RUN test "$(grep -c 'if not ROBOFLOW_API_KEY:' main.py)" = "2" \
+ && sed -i 's/if not ROBOFLOW_API_KEY:/if not USE_LOCAL_PERSON and not ROBOFLOW_API_KEY:/' main.py \
+ && test "$(grep -c 'if not USE_LOCAL_PERSON and not ROBOFLOW_API_KEY:' main.py)" = "2" \
+ && python -c "import ast; ast.parse(open('main.py').read())"
+
+# Accuracy fixes for the per-player cards (see patches/*.py for the why). Each
+# script exits non-zero if the code it targets has changed, failing the build.
+COPY --from=kit patches/ /tmp/patches/
+RUN python /tmp/patches/player_slots_track.py main.py \
+ && python /tmp/patches/rating_anchor.py main.py \
+ && python /tmp/patches/sync_handlers.py main.py \
+ && python /tmp/patches/download_cache.py main.py \
+ && python /tmp/patches/parallel_download.py main.py \
+ && python /tmp/patches/at_kitchen_line.py main.py
+
+# Pre-download the stock person model so first request isn't slow / offline-safe.
+RUN python -c "from ultralytics import YOLO; YOLO('yolo11n.pt')" && test -f /app/yolo11n.pt
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD python -c "import requests; requests.get('http://localhost:8000/health', timeout=5).raise_for_status()"
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
