@@ -474,7 +474,8 @@ def classify_shots(hits, ball, fps, court, H, in_play=None):
     """Rule-based shot types. Rough by design; labelled 'estimated' in the app.
 
     in_play: the ball without the frames where a player holds it (see held_frames)."""
-    in_play = ball if in_play is None else in_play
+    in_play_known = in_play is not None
+    in_play = in_play if in_play_known else ball
     speeds = []
     w = max(2, int(fps * 0.3))
     for h in hits:
@@ -491,22 +492,10 @@ def classify_shots(hits, ball, fps, court, H, in_play=None):
         if "rally" in h:
             by_rally.setdefault(h["rally"], []).append(h)
 
-    def flew_in(h):
-        # The ball was followed all the way in from well away: the serve was someone else's.
-        k, (x1, y1, x2, y2) = h["k"], h["o"].box
-        seg = in_play[max(0, k - int(fps * 1.0)):max(0, k - int(fps * 0.1))]
-        seg = seg[~np.isnan(seg).any(1)]
-        if len(seg) < 0.6 * int(fps * 0.9):
-            return False
-        d = np.hypot(seg[:, 0] - (x1 + x2) / 2, seg[:, 1] - (y1 + y2) / 2) / max(1.0, y2 - y1)
-        return bool(d[:3].mean() > 1.4 and d[:3].mean() - d[-3:].mean() > 1.0 and np.abs(np.diff(d)).max() < 1.0)
-
-    def came_over(h):
+    def came_over_old(h):
         # Before a serve the ball is in the server's hand or bouncing at their feet.
         # If it was far from the hitter just before, it came over the net.
         k, o = h["k"], h["o"]
-        if flew_in(h):
-            return True
         seg = in_play[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]  # a held ball did not come over
         seg = seg[~np.isnan(seg).any(1)]
         if len(seg) < 3:
@@ -516,6 +505,26 @@ def classify_shots(hits, ball, fps, court, H, in_play=None):
         fx, fy = (x1 + x2) / 2, (y1 + y2) / 2
         d = np.hypot(seg[:, 0] - fx, seg[:, 1] - fy) / bh
         return float(np.median(d)) > 1.0
+
+    def flew_in(h):
+        # Followed in the air from well away to the hitter: someone else served. A spot that
+        # jumps or stays put (another ball, a logo, a ball in a partner's hand) doesn't count.
+        k, (x1, y1, x2, y2) = h["k"], h["o"].box
+        bh = max(1.0, y2 - y1)
+        top = last = None  # furthest and latest distance of the current unbroken track
+        for q in range(max(0, k - int(fps * 1.2)), k + 1):
+            if np.isnan(in_play[q]).any():
+                continue
+            d = float(np.hypot(in_play[q][0] - (x1 + x2) / 2, in_play[q][1] - (y1 + y2) / 2)) / bh
+            if last is None or q - last[0] > 4 or abs(d - last[1]) > 1.5 * (q - last[0]):
+                top = d
+            top = max(top, d)
+            last = (q, d)
+            if top > 1.4 and d < 2.0 and top - d > 1.0:
+                return True
+        return False
+
+    came_over = flew_in if in_play_known else came_over_old
 
     def prev_far(h):
         # the shot before came from the other end of the court
