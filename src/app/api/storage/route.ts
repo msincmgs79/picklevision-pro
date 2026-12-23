@@ -24,6 +24,9 @@ async function refuseWrite(
   op: string
 ): Promise<Refusal | null> {
   const forbidden: Refusal = { error: "Forbidden.", status: 403 };
+  // Highlight reels shared from the match page: clips, not matches, so not charged.
+  if (/^[^/]+\/reels\/[0-9a-f-]{36}\.mp4$/.test(path)) return null;
+
   const vision = path.match(/^[^/]+\/vision\/([0-9a-f-]{36})\/[^/]+$/);
   const video = path.match(/^[^/]+\/([0-9a-f-]{36})\.[^/]+$/);
   const matchId = vision?.[1] ?? video?.[1];
