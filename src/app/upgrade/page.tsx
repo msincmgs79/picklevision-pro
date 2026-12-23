@@ -12,7 +12,7 @@ const tiers = [
     price: "$0",
     per: "forever",
     features: [
-      "1 video / month",
+      "1 free video in total",
       "1 PDF coaching report",
       "Keep your latest 2 videos",
       "AI shot breakdown & ball map",
@@ -141,11 +141,11 @@ export default function UpgradePage() {
       <div className="eyebrow">Plans</div>
       <h1 className="page-title" style={{ marginTop: 6 }}>Upgrade your plan</h1>
       <p className="page-sub">
-        One video = one full AI analysis (shot breakdown + ball map). Do more each month, or top up with credits anytime.
+        One video = one full AI analysis (shot breakdown + ball map). Upgrade to do more each month, or top up with credits anytime.
       </p>
       {planState && (
         <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
-          You&apos;re on the <b style={{ color: "var(--primary)" }}>{PLAN_LABEL[planState.plan]}</b> plan · {planState.remaining} video{planState.remaining === 1 ? "" : "s"} left this month{planState.credits > 0 ? ` (incl. ${planState.credits} credits)` : ""}.
+          You&apos;re on the <b style={{ color: "var(--primary)" }}>{PLAN_LABEL[planState.plan]}</b> plan · {planState.remaining} video{planState.remaining === 1 ? "" : "s"} left{planState.plan === "free" ? "" : " this month"}{planState.credits > 0 ? ` (incl. ${planState.credits} credits)` : ""}.
         </div>
       )}
 
@@ -218,7 +218,7 @@ export default function UpgradePage() {
       <div className="card" style={{ marginTop: 22 }}>
         <div className="section-title">Top-up credits</div>
         <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-          Out of monthly videos? Buy credits — 1 credit = 1 extra video analysis. Premium &amp; Ultra members get discounted rates automatically.
+          Out of videos? Buy credits — 1 credit = 1 extra video analysis. Premium &amp; Ultra members get discounted rates automatically.
         </p>
         <div className="grid" style={{ gridTemplateColumns: "repeat(3, 1fr)", marginTop: 16 }}>
           {packs.map((p) => (

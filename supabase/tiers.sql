@@ -1,6 +1,7 @@
 -- Tier restructure (2026-07): add the Premium Plus tier and reprice.
 -- Free = 1 video/mo, Premium = 3, Premium Plus = 7, Ultra = 15.
 -- Run once in the Supabase SQL editor.
+-- The Free allowance and consume_video() here are superseded by free_once.sql.
 
 -- 1) Allow the new 'premiumplus' plan value.
 alter table public.profiles drop constraint if exists profiles_plan_check;

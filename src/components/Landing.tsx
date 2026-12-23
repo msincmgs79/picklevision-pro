@@ -15,7 +15,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Is there a free version?",
-    a: "Yes. You can start free with one full match analysis per month. Premium and Ultra plans add more monthly analyses, and you can buy top-up credits any time for extra runs.",
+    a: "Yes. Every account gets one full match analysis free. Premium and Ultra plans add monthly analyses, and you can buy top-up credits any time for extra runs.",
   },
   {
     q: "How accurate is the DUPR rating?",

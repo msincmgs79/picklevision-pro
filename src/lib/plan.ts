@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Monthly video allowance per plan. A "video" = one full AI analysis of an
-// uploaded match. Beyond the monthly allowance, users spend top-up credits.
+// Video allowance per plan: a one-off total for Free, monthly for paid plans.
+// A "video" = one full AI analysis of an uploaded match. Beyond the allowance,
+// users spend top-up credits.
 export const PLAN_LIMITS = { free: 1, premium: 3, premiumplus: 7, ultra: 15 } as const;
 export const PLAN_LABEL = { free: "Free", premium: "Premium", premiumplus: "Premium Plus", ultra: "Ultra" } as const;
 export const MAX_VIDEO_BYTES = 3 * 1024 * 1024 * 1024; // 3 GB hard cap per upload
@@ -12,8 +13,8 @@ export interface PlanState {
   plan: Plan;
   credits: number;
   videosUsed: number;
-  limit: number; // monthly allowance for the plan
-  remaining: number; // monthly remaining + credits
+  limit: number; // allowance for the plan (Free: in total, paid: per month)
+  remaining: number; // allowance remaining + credits
 }
 
 const FREE_DEFAULT: PlanState = {
@@ -33,7 +34,7 @@ const ULTRA_DEFAULT: PlanState = {
 };
 
 // TESTING: while billing/payments aren't live, treat signed-in accounts as Ultra
-// so testing isn't capped at the Free 1-video/month limit. Set to false (or run
+// so testing isn't capped at the Free 1-video limit. Set to false (or run
 // supabase/profiles.sql so real per-user plans apply) before launch.
 const TESTING_FORCE_ULTRA = true;
 const FALLBACK: PlanState = TESTING_FORCE_ULTRA ? ULTRA_DEFAULT : FREE_DEFAULT;
@@ -48,18 +49,23 @@ export async function getPlanState(supabase: SupabaseClient): Promise<PlanState>
     if (!user) return FREE_DEFAULT;
     const { data, error } = await supabase
       .from("profiles")
-      .select("plan, credits, videos_used, period_start")
+      .select("*") // free_video_used is missing until supabase/free_once.sql is run
       .eq("id", user.id)
       .single();
     if (error || !data) return FALLBACK;
 
-    // If the billing period rolled over, monthly usage reads as 0.
-    const periodStart = new Date(data.period_start);
-    const monthAgo = new Date();
-    monthAgo.setMonth(monthAgo.getMonth() - 1);
-    const used = periodStart < monthAgo ? 0 : data.videos_used || 0;
-
     const plan: Plan = (data.plan in PLAN_LIMITS ? data.plan : "free") as Plan;
+    let used: number;
+    if (plan === "free") {
+      // One free video per account, which never resets.
+      used = (data.free_video_used ?? data.videos_used > 0) ? 1 : 0;
+    } else {
+      // If the billing period rolled over, monthly usage reads as 0.
+      const monthAgo = new Date();
+      monthAgo.setMonth(monthAgo.getMonth() - 1);
+      used = new Date(data.period_start) < monthAgo ? 0 : data.videos_used || 0;
+    }
+
     const limit = PLAN_LIMITS[plan];
     const credits = data.credits || 0;
     return { plan, credits, videosUsed: used, limit, remaining: Math.max(0, limit - used) + credits };
@@ -68,7 +74,7 @@ export async function getPlanState(supabase: SupabaseClient): Promise<PlanState>
   }
 }
 
-// Atomically spends one video (monthly allowance first, then a credit) via a
+// Atomically spends one video (plan allowance first, then a credit) via a
 // SECURITY DEFINER RPC. Fails OPEN if the RPC isn't deployed yet.
 export async function consumeVideo(supabase: SupabaseClient): Promise<"ok" | "denied"> {
   try {

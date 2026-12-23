@@ -126,7 +126,7 @@ export default function AccountPage() {
     <div>
       <div className="eyebrow">Account</div>
       <h1 className="page-title" style={{ marginTop: 6 }}>My Account</h1>
-      <p className="page-sub">Your profile, plan, monthly usage and credit balance.</p>
+      <p className="page-sub">Your profile, plan, usage and credit balance.</p>
 
       {notice && (
         <div
@@ -173,7 +173,7 @@ export default function AccountPage() {
               <span className="muted">credit{plan.credits === 1 ? "" : "s"}</span>
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 10, lineHeight: 1.5 }}>
-              1 credit = 1 extra analysis — a re-run, or a video beyond your monthly allowance.
+              1 credit = 1 extra analysis — a re-run, or a video beyond your plan&apos;s allowance.
             </p>
             <Link href="/upgrade" className="btn btn-primary btn-sm" style={{ marginTop: 12 }}>Buy credits</Link>
           </div>
@@ -199,13 +199,13 @@ export default function AccountPage() {
               style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", marginTop: 16, gap: 12 }}
             >
               <Stat label="Current plan" value={PLAN_LABEL[plan.plan]} />
-              <Stat label="Videos / month" value={String(plan.limit)} />
-              <Stat label="Total remaining" value={String(plan.remaining)} sub="monthly + credits" />
+              <Stat label={plan.plan === "free" ? "Free videos" : "Videos / month"} value={String(plan.limit)} sub={plan.plan === "free" ? "in total" : undefined} />
+              <Stat label="Total remaining" value={String(plan.remaining)} sub={plan.plan === "free" ? "free + credits" : "monthly + credits"} />
             </div>
 
             <div style={{ marginTop: 18 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}>
-                <span className="muted">This month&apos;s videos</span>
+                <span className="muted">{plan.plan === "free" ? "Free video" : "This month's videos"}</span>
                 <span style={{ fontWeight: 700 }}>{plan.videosUsed} / {plan.limit} used</span>
               </div>
               <div className="progress">
@@ -218,7 +218,7 @@ export default function AccountPage() {
               style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginTop: 18, gap: 12 }}
             >
               <Row label="Subscription" value={subLabel} />
-              <Row label={plan.plan === "free" ? "Usage resets" : "Renews / resets"} value={fmtDate(nextReset())} />
+              {plan.plan !== "free" && <Row label="Renews / resets" value={fmtDate(nextReset())} />}
             </div>
           </div>
         </div>

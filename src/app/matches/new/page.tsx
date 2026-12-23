@@ -244,9 +244,9 @@ export default function NewMatchPage() {
           {planState && (
             <div className="muted" style={{ fontSize: 12.5 }}>
               {planState.remaining > 0 ? (
-                <>{planState.remaining} video{planState.remaining === 1 ? "" : "s"} left this month{planState.credits > 0 ? ` · ${planState.credits} credits` : ""} · {PLAN_LABEL[planState.plan]} plan</>
+                <>{planState.remaining} video{planState.remaining === 1 ? "" : "s"} left{planState.plan === "free" ? "" : " this month"}{planState.credits > 0 ? ` · ${planState.credits} credits` : ""} · {PLAN_LABEL[planState.plan]} plan</>
               ) : (
-                <>You&apos;re out of videos this month — <Link href="/upgrade" style={{ color: "var(--primary)" }}>upgrade or buy credits</Link>.</>
+                <>{planState.plan === "free" ? "You've used your free match" : "You're out of videos this month"} — <Link href="/upgrade" style={{ color: "var(--primary)" }}>upgrade or buy credits</Link>.</>
               )}
             </div>
           )}
