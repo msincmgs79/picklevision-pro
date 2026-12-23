@@ -39,6 +39,8 @@ SHIFT = 4    # each moment is looked at twice, in two groups this many frames ap
 SPAN = SEQ + SHIFT   # frames read around each moment...
 BEFORE = 6           # ...of which this many come before it
 BRIDGE = 3   # ball not seen in the wanted frame: use the frames up to this far either side
+SURE = 0.8   # first look this clear: no second look needed (saves half the model time)
+WEAK = 0.15  # a spot this weak still counts if two clear sightings put the ball right there
 
 
 # ---------------------------------------------------------------- ball ----
@@ -83,7 +85,7 @@ def load_ball_model():
             sd = torch.load(BALL_MODEL_PATH, map_location="cpu", weights_only=True)
             net = TrackNet()
             net.load_state_dict(sd.get("net", sd))
-            _ball_net = net.to(DEVICE).eval()
+            _ball_net = net.to(DEVICE, memory_format=torch.channels_last).eval()
             log.info("ball model loaded: %s on %s", BALL_MODEL_PATH, DEVICE)
     return _ball_net
 
@@ -111,6 +113,11 @@ def _empty_court(path, size):
     return _courts[key]
 
 
+def _small(img):
+    """Picture as a tensor on the model's device; each frame is copied there only once."""
+    return torch.from_numpy(img).to(DEVICE).permute(2, 0, 1)
+
+
 def _best(p):
     """Strongest spot in one heat map -> (x, y, confidence) in heat-map pixels, or None."""
     v, i = p.flatten().max(0)
@@ -118,6 +125,11 @@ def _best(p):
     if v < BALL_CONF:
         return None
     y, x = divmod(int(i), p.shape[1])
+    return _centre(p, x, y, v)
+
+
+def _centre(p, x, y, v):
+    """Middle of the spot whose peak is at x, y."""
     y0, x0 = max(0, y - 5), max(0, x - 5)
     r = p[y0:y + 6, x0:x + 6]
     r = r * (r > 0.5 * v)
@@ -138,10 +150,53 @@ def _near_court(corners, max_ft, size, fx, fy):
     return torch.from_numpy((off <= max_ft).reshape(size[1], size[0]).astype(np.float32)).to(DEVICE)
 
 
+def _spots(p, lo):
+    """The separate spots in one heat map, strongest first: up to 6 (x, y, confidence)."""
+    top = nn.functional.max_pool2d(p[None, None], 15, 1, 7)[0, 0]
+    ys, xs = torch.where((p == top) & (p >= lo))
+    v = p[ys, xs]
+    out, seen = [], []
+    for i in torch.argsort(-v)[:12].tolist():
+        y, x = int(ys[i]), int(xs[i])
+        if any(abs(x - a) < 8 and abs(y - b) < 8 for a, b in seen):
+            continue
+        seen.append((x, y))
+        out.append(_centre(p, x, y, float(v[i])))
+        if len(out) == 6:
+            break
+    return out
+
+
+def _weak(maps, pos):
+    """A spot below BALL_CONF in frame `pos` lying where two clear sightings of a moving ball
+    (within BRIDGE frames, either side or both on one) say it must be, or None. Finds a ball
+    half hidden by an arm or the net tape."""
+    here = _spots(maps[pos], WEAK)
+    if not here:
+        return None
+    clear = [(i, q) for i in range(max(0, pos - BRIDGE), min(len(maps), pos + BRIDGE + 1)) if i != pos
+             for q in _spots(maps[i], BALL_CONF)]
+    best = None
+    for n, (i, p) in enumerate(clear):
+        for j, q in clear[n + 1:]:
+            if i == j:
+                continue
+            vx, vy = (q[0] - p[0]) / (j - i), (q[1] - p[1]) / (j - i)
+            if not 0.9 <= np.hypot(vx, vy) <= 40:   # parked, or faster than any shot
+                continue
+            for c in here:
+                off = np.hypot(p[0] + vx * (pos - i) - c[0], p[1] + vy * (pos - i) - c[1])
+                if off <= 3:
+                    score = p[2] + q[2] + c[2] + (0.3 if i < pos < j else 0) - off / 6
+                    if best is None or score > best[0]:
+                        best = score, c
+    return best and best[1]
+
+
 def _at(maps, pos):
     """Ball in frame `pos` of a run of heat maps. A fast ball is often blurred away in one
     frame but clear just before and after it, so then its place is read off the line between."""
-    b = _best(maps[pos])
+    b = _best(maps[pos]) or _weak(maps, pos)
     if b:
         return b
     a = next(((i, q) for i in range(pos - 1, max(-1, pos - BRIDGE - 1), -1) if (q := _best(maps[i]))), None)
@@ -184,21 +239,28 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None
         out: list = []
         nxt = idx = 0
 
-        def run():
-            if not batch:
-                return
-            x = np.stack([np.concatenate([court, *fs[s:s + SEQ]], axis=2) for _, _, fs in batch for s in (0, SHIFT)])
-            x = torch.from_numpy(x).to(DEVICE).permute(0, 3, 1, 2).float() / 255
+        def look(groups):
+            """Heat maps for groups of SEQ frames."""
+            x = torch.stack([torch.cat([court, *g]) for g in groups]).float().div_(255)
+            x = x.contiguous(memory_format=torch.channels_last)
             with _ball_lock, torch.autocast("cuda", enabled=DEVICE.startswith("cuda")):
                 z = net(x)
             z = torch.sigmoid(z.float())
+            return z if near is None else z * near
+
+        def run():
+            if not batch:
+                return
             fx, fy = w / size[0], h / size[1]
-            if near is not None:
-                z = z * near
-            for n, (k, pos, _) in enumerate(batch):
-                first, second = z[2 * n], z[2 * n + 1]
-                maps = torch.cat([first[:SHIFT], (first[SHIFT:] + second[:-SHIFT]) / 2, second[-SHIFT:]])
-                b = _at(maps, pos)
+            first = look([fs[:SEQ] for _, _, fs in batch])
+            found = [_best(first[n][pos]) for n, (_, pos, _) in enumerate(batch)]
+            again = [n for n, b in enumerate(found) if not b or b[2] < SURE]
+            if again:
+                second = look([batch[n][2][SHIFT:] for n in again])
+                for n, b in zip(again, second):
+                    a = first[n]
+                    found[n] = _at(torch.cat([a[:SHIFT], (a[SHIFT:] + b[:-SHIFT]) / 2, b[-SHIFT:]]), batch[n][1])
+            for (k, _, _), b in zip(batch, found):
                 out.append((k, times.pop(k), b and ((b[0] + 0.5) * fx - 0.5, (b[1] + 0.5) * fy - 0.5, b[2])))
             batch.clear()
 
@@ -226,13 +288,13 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None
                     if size is None:
                         h, w = f.shape[:2]
                         size = (768, 432) if w > h else (432, 768)
-                        court = _empty_court(path, size)
+                        court = _small(_empty_court(path, size))
                         if corners is not None:
                             try:
                                 near = _near_court(corners, max_ft, size, w / size[0], h / size[1])
                             except (cv2.error, ValueError, TypeError) as e:
                                 log.warning("bad corners, ignoring: %s", e)
-                    frames[idx] = cv2.resize(f, size, interpolation=cv2.INTER_AREA)
+                    frames[idx] = _small(cv2.resize(f, size, interpolation=cv2.INTER_AREA))
                     if any(idx == k for k, _ in waiting):
                         if end_sec is not None and t > end_sec:
                             ended = True
