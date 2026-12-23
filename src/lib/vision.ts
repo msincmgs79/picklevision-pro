@@ -81,7 +81,7 @@ export function visionBase(): string | null {
 export function visionKeys(videoPath: string, matchId: string) {
   const owner = videoPath.split("/")[0];
   const dir = `${owner}/vision/${matchId}`;
-  return { overlay: `${dir}/overlay.mp4`, timeline: `${dir}/timeline.json`, score: `${dir}/score.json` };
+  return { overlay: `${dir}/overlay.mp4`, timeline: `${dir}/timeline.json` };
 }
 
 export const STAGE_LABEL: Record<string, string> = {
