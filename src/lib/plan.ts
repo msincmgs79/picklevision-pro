@@ -74,18 +74,6 @@ export async function getPlanState(supabase: SupabaseClient): Promise<PlanState>
   }
 }
 
-// Atomically spends one video (plan allowance first, then a credit) via a
-// SECURITY DEFINER RPC. Fails OPEN if the RPC isn't deployed yet.
-export async function consumeVideo(supabase: SupabaseClient): Promise<"ok" | "denied"> {
-  try {
-    const { data, error } = await supabase.rpc("consume_video");
-    if (error) return "ok";
-    return data === "ok" ? "ok" : "denied";
-  } catch {
-    return "ok";
-  }
-}
-
 // Spends one top-up credit for a re-run / extra analysis (the first run of each
 // analysis is included with the upload; re-runs cost a credit to protect margin).
 // Fails OPEN if the spend_credit RPC isn't deployed yet, so re-runs aren't
