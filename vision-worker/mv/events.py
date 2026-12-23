@@ -385,6 +385,52 @@ def _tidy_points(points, min_pause_s=6.0, split_s=1.0, base_ft=5.0):
     return out
 
 
+def _clear_serve(h, ball, fps, base_ft=6.0):
+    """Clearly a serve: hit from the baseline, the ball was beside the hitter until then
+    (in the hand, or bounced), and it flew well away straight after."""
+    if ball is None or "o" not in h or not _from_baseline(h, base_ft):
+        return False
+    k, (x1, y1, x2, y2) = h["k"], h["o"].box
+    bh = max(1.0, y2 - y1)
+
+    def dist(a, b):
+        seg = ball[max(0, a):max(0, b)]
+        seg = seg[~np.isnan(seg).any(1)]
+        return np.hypot(seg[:, 0] - (x1 + x2) / 2, seg[:, 1] - (y1 + y2) / 2) / bh
+
+    before, after = dist(k - int(fps * 0.6), k), dist(k + 1, k + int(fps * 0.7))
+    return (len(before) >= 0.5 * int(fps * 0.6) and float(before.max()) <= 1.0
+            and len(after) >= 4 and float(after.max()) > 2.0)
+
+
+def _split_at_serve(clean, ball, fps, pause_s=2.5, drop_s=6.0):
+    """A clear serve after a pause starts a new point, whatever was joined on before it."""
+    parts = [[]]
+    for h in clean:
+        if parts[-1] and (h["k"] - parts[-1][-1]["k"]) / fps >= pause_s and _clear_serve(h, ball, fps):
+            parts.append([])
+        parts[-1].append(h)
+    # a few touches just before a serve, not begun by a serve, are the ball being passed back
+    return [p for i, p in enumerate(parts) if i + 1 == len(parts) or len(p) > 3
+            or (len(p) > 1 and _clear_serve(p[0], ball, fps))
+            or (parts[i + 1][0]["k"] - p[-1]["k"]) / fps > drop_s]
+
+
+def _short_points(points, hits, ball, fps, team_of, pause_s=6.0, reply_s=2.5):
+    """Add points too short for the length rule: a clear serve, answered by the other team,
+    with no other point close by."""
+    out = list(points)
+    for i, h in enumerate(hits):
+        t = h["k"] / fps
+        if any(a - 3.0 < t < b + pause_s for a, b, _ in out) or not _clear_serve(h, ball, fps):
+            continue
+        reply = next((g for g in hits[i + 1:] if team_of.get(g["player"]) != team_of.get(h["player"])), None)
+        if reply is None or (reply["k"] - h["k"]) / fps > reply_s:
+            continue
+        out.append((max(0.0, t - 0.6), reply["k"] / fps + 1.0, [h, reply]))
+    return sorted(out, key=lambda p: p[0])
+
+
 def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None, tidy=False):
     """Find rallies.
 
@@ -452,14 +498,15 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
                 clean[-1] = h  # keep the second: the first is usually the bounce before it
                 continue
             clean.append(h)
-        start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
-        end_k = min(b, clean[-1]["k"] + int(fps * 2.0)) if clean else b
-        rallies.append((max(a - int(fps * 0.5), start_k), end_k, clean))
+        for part in (_split_at_serve(clean, ball, fps) if tidy else [clean]):
+            start_k = part[0]["k"] - int(fps * 0.6) if part else a
+            end_k = min(b, part[-1]["k"] + int(fps * 2.0)) if part else b
+            rallies.append((max(a - int(fps * 0.5), start_k), end_k, part))
 
     points = [(max(0.0, a / fps), min(n_frames / fps, b / fps + 0.5), rh) for a, b, rh in rallies]
     points = [p for p in points if p[1] - p[0] >= min_len_s]
     if tidy:
-        points = _tidy_points(points)
+        points = _short_points(_tidy_points(points), hits, ball, fps, team_of)
     out = []
     for start, end, rh in points:
         num = len(out) + 1
