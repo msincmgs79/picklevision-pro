@@ -8,6 +8,7 @@ from .court import NET_Y, NVZ
 COURT_LEN = 44.0
 
 SHOT_TYPES = ["Serve", "Return", "Drive", "Drop", "Dink", "Volley", "Lob", "Overhead"]
+REACH_H = 0.18  # how far to the side of their outline a player can hit the ball, in body heights
 KITCHEN_BAND_FT = NVZ + 3.0  # "at the kitchen line" = inside the NVZ or up to 3 ft behind it
 
 
@@ -53,7 +54,8 @@ def _player_at(players_at, k, x, y):
     for pid, o in players_at(k):
         x1, y1, x2, y2 = o.box
         w, h = x2 - x1, y2 - y1
-        if x1 - 0.45 * w <= x <= x2 + 0.45 * w and y1 - 0.35 * h <= y <= y2 + 0.05 * h:
+        reach = max(0.45 * w, REACH_H * h)  # side-on, a player looks narrow but reaches as far
+        if x1 - reach <= x <= x2 + reach and y1 - 0.35 * h <= y <= y2 + 0.05 * h:
             d = np.hypot(x - (x1 + x2) / 2, y - (y1 + 0.35 * h))
             low = y > y1 + 0.78 * h
             if best is None or d < best[0]:
@@ -245,6 +247,48 @@ def detect_events(ball, fps, W, players_at, court, audio_times=None):
     return events
 
 
+def held_frames(ball, fps, players_at, min_s=0.6, spread=0.3, release_s=0.2):
+    """Frames where a player is holding the ball (or a shoe, wristband or cap is
+    mistaken for it): it stays at the same spot on the body, wherever the player goes.
+    In play the ball crosses the body in a moment, so its place on the body changes."""
+    n = len(ball)
+    win = max(3, int(round(fps * min_s)))
+    rel = {}
+    for k in range(n):
+        if np.isnan(ball[k]).any():
+            continue
+        x, y = ball[k]
+        for pid, o in players_at(k):
+            x1, y1, x2, y2 = o.box
+            w, h = x2 - x1, max(1.0, y2 - y1)
+            if x1 - 0.35 * w <= x <= x2 + 0.35 * w and y1 - 0.15 * h <= y <= y2 + 0.08 * h:
+                rel.setdefault(pid, np.full((n, 2), np.nan, np.float32))[k] = ((x - (x1 + x2) / 2) / h, (y - y1) / h)
+    held = np.zeros(n, bool)
+    seen = ~np.isnan(ball).any(1)
+    for r in rel.values():
+        on = ~np.isnan(r[:, 0])
+        for k in np.nonzero(on)[0]:
+            s = slice(k, k + win)
+            m = on[s]
+            if k + win > n or m.sum() < 0.6 * win or (seen[s] & ~m).any():
+                continue
+            q = r[s][m]
+            if (q.max(0) - q.min(0)).max() <= spread:
+                held[s] = True
+    rel_n = int(round(fps * release_s))  # the hit that ends a hold (a serve) stays
+    k = 0
+    while k < n:
+        if held[k]:
+            j = k
+            while j < n and held[j]:
+                j += 1
+            held[max(k, j - rel_n):j] = False
+            k = j
+        else:
+            k += 1
+    return held
+
+
 def ball_activity(ball, fps, W):
     """Per-frame 0..1 'ball in play' score: share of the last ~1 s with a moving ball."""
     n = len(ball)
@@ -256,6 +300,25 @@ def ball_activity(ball, fps, W):
             moving[t] = np.hypot(*(ball[t] - ball[t - lag])) > 0.004 * W * lag
     win = max(3, int(fps))
     return np.convolve(moving.astype(float), np.ones(win) / win, mode="same")
+
+
+def _hits_in(hits, seg, fps):
+    a, b = seg
+    return [h for h in hits if a - fps * 0.5 <= h["k"] <= b + fps * 0.5]
+
+
+def _join_play(segs, hits, fps, max_s=1.2):
+    """Don't split a point in two when the ball is lost for a moment: join a
+    segment to the previous one when the touches either side are close in time."""
+    out = []
+    for sg in segs:
+        if out:
+            prev, cur = _hits_in(hits, out[-1], fps), _hits_in(hits, sg, fps)
+            if prev and cur and (cur[0]["k"] - prev[-1]["k"]) / fps <= max_s:
+                out[-1] = [out[-1][0], sg[1]]
+                continue
+        out.append(list(sg))
+    return out
 
 
 def _stayed_near(h0, h1, ball, limit=1.5):
@@ -294,7 +357,83 @@ def _drop_carry(rh, fps, ball):
     return [] if _stayed_near(rh[-1], {"k": rh[-1]["k"] + int(fps)}, ball) else rh
 
 
-def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None):
+def _from_baseline(h, ft):
+    """Is the hitter within `ft` feet of their own baseline, or behind it?"""
+    cy = h["o"].court[1]
+    return min(cy, COURT_LEN - cy) <= ft
+
+
+def _tidy_points(points, min_pause_s=6.0, split_s=1.0, base_ft=5.0):
+    """Remove ball passing that looks like a point, and join points cut in two.
+
+    points: (start_s, end_s, hits). After a point the ball has to be fetched and the
+    server has to get ready, so a new one doesn't start within a few seconds, and it
+    starts from the baseline. A one- or two-shot point that breaks either rule is not a
+    point (short points that keep both can be real: an ace or a missed return). A longer
+    one that carries straight on from the last, away from the baseline, is the same point.
+    """
+    out = []
+    for start, end, rh in points:
+        if not rh:
+            continue
+        pause = start - out[-1][1] if out else float("inf")
+        served = _from_baseline(rh[0], base_ft)
+        if len(rh) <= 2 and (pause < min_pause_s or not served):
+            continue
+        if pause < split_s and not served:
+            out[-1] = (out[-1][0], end, out[-1][2] + rh)
+            continue
+        out.append((start, end, rh))
+    return out
+
+
+def _clear_serve(h, ball, fps, base_ft=6.0):
+    """Clearly a serve: hit from the baseline, the ball was beside the hitter until then
+    (in the hand, or bounced), and it flew well away straight after."""
+    if ball is None or "o" not in h or not _from_baseline(h, base_ft):
+        return False
+    k, (x1, y1, x2, y2) = h["k"], h["o"].box
+    bh = max(1.0, y2 - y1)
+
+    def dist(a, b):
+        seg = ball[max(0, a):max(0, b)]
+        seg = seg[~np.isnan(seg).any(1)]
+        return np.hypot(seg[:, 0] - (x1 + x2) / 2, seg[:, 1] - (y1 + y2) / 2) / bh
+
+    before, after = dist(k - int(fps * 0.6), k), dist(k + 1, k + int(fps * 0.7))
+    return (len(before) >= 0.5 * int(fps * 0.6) and float(before.max()) <= 1.0
+            and len(after) >= 4 and float(after.max()) > 2.0)
+
+
+def _split_at_serve(clean, ball, fps, pause_s=2.5, drop_s=6.0):
+    """A clear serve after a pause starts a new point, whatever was joined on before it."""
+    parts = [[]]
+    for h in clean:
+        if parts[-1] and (h["k"] - parts[-1][-1]["k"]) / fps >= pause_s and _clear_serve(h, ball, fps):
+            parts.append([])
+        parts[-1].append(h)
+    # a few touches just before a serve, not begun by a serve, are the ball being passed back
+    return [p for i, p in enumerate(parts) if i + 1 == len(parts) or len(p) > 3
+            or (len(p) > 1 and _clear_serve(p[0], ball, fps))
+            or (parts[i + 1][0]["k"] - p[-1]["k"]) / fps > drop_s]
+
+
+def _short_points(points, hits, ball, fps, team_of, pause_s=6.0, reply_s=2.5):
+    """Add points too short for the length rule: a clear serve, answered by the other team,
+    with no other point close by."""
+    out = list(points)
+    for i, h in enumerate(hits):
+        t = h["k"] / fps
+        if any(a - 3.0 < t < b + pause_s for a, b, _ in out) or not _clear_serve(h, ball, fps):
+            continue
+        reply = next((g for g in hits[i + 1:] if team_of.get(g["player"]) != team_of.get(h["player"])), None)
+        if reply is None or (reply["k"] - h["k"]) / fps > reply_s:
+            continue
+        out.append((max(0.0, t - 0.6), reply["k"] / fps + 1.0, [h, reply]))
+    return sorted(out, key=lambda p: p[0])
+
+
+def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None, tidy=False):
     """Find rallies.
 
     Rallies come from ball activity (a moving ball tracked for a while), split
@@ -303,7 +442,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     attached to the rally they fall in. In pickleball the ball crosses the net
     between hits, so a run of same-team hits at the start of a rally is the
     server bouncing the ball: the rally starts at the last of them (the serve).
-    Inside a rally, a same-team repeat within 0.8 s is treated as one hit (the first).
+    Inside a rally, a same-team repeat within 0.8 s is treated as one hit (the last; the first is usually the bounce).
     """
     team_of = team_of or {}
     segs = []
@@ -327,6 +466,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
             else:
                 merged.append([a, b])
         segs = [sg for sg in merged if (sg[1] - sg[0]) / fps >= min_len_s]
+        segs = _join_play(segs, hits, fps)
     if not segs:  # no ball activity signal: fall back to hit timing alone
         cur = None
         for h in hits:
@@ -357,18 +497,20 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
         clean = []
         for h in rh:
             if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
-                continue  # keep the first: the later one is usually the bounce after it
+                clean[-1] = h  # keep the second: the first is usually the bounce before it
+                continue
             clean.append(h)
-        start_k = clean[0]["k"] - int(fps * 0.6) if clean else a
-        end_k = min(b, clean[-1]["k"] + int(fps * 2.0)) if clean else b
-        rallies.append((max(a - int(fps * 0.5), start_k), end_k, clean))
+        for part in (_split_at_serve(clean, ball, fps) if tidy else [clean]):
+            start_k = part[0]["k"] - int(fps * 0.6) if part else a
+            end_k = min(b, part[-1]["k"] + int(fps * 2.0)) if part else b
+            rallies.append((max(a - int(fps * 0.5), start_k), end_k, part))
 
+    points = [(max(0.0, a / fps), min(n_frames / fps, b / fps + 0.5), rh) for a, b, rh in rallies]
+    points = [p for p in points if p[1] - p[0] >= min_len_s]
+    if tidy:
+        points = _short_points(_tidy_points(points), hits, ball, fps, team_of)
     out = []
-    for i, (a, b, rh) in enumerate(rallies):
-        start = max(0.0, a / fps)
-        end = min(n_frames / fps, b / fps + 0.5)
-        if end - start < min_len_s:
-            continue
+    for start, end, rh in points:
         num = len(out) + 1
         out.append({"n": num, "start": round(start, 2), "end": round(end, 2), "shots": len(rh)})
         for j, h in enumerate(rh):
@@ -377,8 +519,12 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
     return out
 
 
-def classify_shots(hits, ball, fps, court, H):
-    """Rule-based shot types. Rough by design; labelled 'estimated' in the app."""
+def classify_shots(hits, ball, fps, court, H, in_play=None):
+    """Rule-based shot types. Rough by design; labelled 'estimated' in the app.
+
+    in_play: the ball without the frames where a player holds it (see held_frames)."""
+    in_play_known = in_play is not None
+    in_play = in_play if in_play_known else ball
     speeds = []
     w = max(2, int(fps * 0.3))
     for h in hits:
@@ -395,11 +541,11 @@ def classify_shots(hits, ball, fps, court, H):
         if "rally" in h:
             by_rally.setdefault(h["rally"], []).append(h)
 
-    def came_over(h):
+    def came_over_old(h):
         # Before a serve the ball is in the server's hand or bouncing at their feet.
         # If it was far from the hitter just before, it came over the net.
         k, o = h["k"], h["o"]
-        seg = ball[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]
+        seg = in_play[max(0, k - int(fps * 0.8)):max(0, k - int(fps * 0.2))]  # a held ball did not come over
         seg = seg[~np.isnan(seg).any(1)]
         if len(seg) < 3:
             return False
@@ -408,6 +554,26 @@ def classify_shots(hits, ball, fps, court, H):
         fx, fy = (x1 + x2) / 2, (y1 + y2) / 2
         d = np.hypot(seg[:, 0] - fx, seg[:, 1] - fy) / bh
         return float(np.median(d)) > 1.0
+
+    def flew_in(h):
+        # Followed in the air from well away to the hitter: someone else served. A spot that
+        # jumps or stays put (another ball, a logo, a ball in a partner's hand) doesn't count.
+        k, (x1, y1, x2, y2) = h["k"], h["o"].box
+        bh = max(1.0, y2 - y1)
+        top = last = None  # furthest and latest distance of the current unbroken track
+        for q in range(max(0, k - int(fps * 1.2)), k + 1):
+            if np.isnan(in_play[q]).any():
+                continue
+            d = float(np.hypot(in_play[q][0] - (x1 + x2) / 2, in_play[q][1] - (y1 + y2) / 2)) / bh
+            if last is None or q - last[0] > 4 or abs(d - last[1]) > 1.5 * (q - last[0]):
+                top = d
+            top = max(top, d)
+            last = (q, d)
+            if top > 1.4 and d < 2.0 and top - d > 1.0:
+                return True
+        return False
+
+    came_over = flew_in if in_play_known else came_over_old
 
     def prev_far(h):
         # the shot before came from the other end of the court

@@ -15,13 +15,16 @@ import supervision as sv
 from trackers import ByteTrackTracker
 
 from .court import Court, on_court
-from .models import BallDetector, PersonSegmenter
+from .models import BallDetector, FarZoom, PersonSegmenter
 from .video import FrameReader
 
 log = logging.getLogger("mv.analyze")
 
 PROC_FPS = float(os.getenv("VISION_PROC_FPS", "30"))   # ball + timeline rate (capped by source)
 SEG_FPS = float(os.getenv("VISION_SEG_FPS", "15"))     # people/outline rate
+# Second, zoomed look at the far half: "auto" = only in videos where the far players are
+# often missed, "1" = always, "0" = never.
+FAR_ZOOM = os.getenv("VISION_FAR_ZOOM", "auto").lower()
 BATCH = int(os.getenv("VISION_BATCH", "8"))
 
 
@@ -102,6 +105,38 @@ def _outline_and_foot(mask_full, box, W, H):
     return c, foot, mc
 
 
+FAR_PAIR_MIN = 0.5
+
+
+def _far_pair_seen(path, segmenter, court, W, H, samples=96):
+    """How often (0-1) the person model sees two people on the far half of the court,
+    from moments spread over the video. Where it already does, a second look at the far
+    half finds nobody new and only adds noise."""
+    cap = cv2.VideoCapture(path)
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    seen, buf = [], []
+
+    def flush():
+        for frame_people in segmenter(buf) if buf else []:
+            feet = [_outline_and_foot(p.mask, p.box, W, H)[1] for p in frame_people]
+            at = court.to_court(feet) if feet else []
+            seen.append(sum(-1 <= x <= 21 and -4 <= y <= 22 for x, y in at) >= 2)
+        buf.clear()
+
+    for i in range(samples):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int((i + 0.5) * total / samples))
+        ok, frame = cap.read()
+        if ok:
+            buf.append(frame)
+        if len(buf) >= BATCH:
+            flush()
+    flush()
+    cap.release()
+    share = float(np.mean(seen)) if seen else 1.0
+    log.info("two far players seen in %.0f%% of %d sampled moments", 100 * share, len(seen))
+    return share
+
+
 def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, ball_det=None) -> Pass1:
     src_fps = info["fps"]
     reader = FrameReader(path, src_fps, min(PROC_FPS, src_fps))
@@ -110,11 +145,16 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
     W, H = info["width"], info["height"]
     court = Court(corners)
     segmenter = segmenter or PersonSegmenter()
+    if FAR_ZOOM == "1" or (FAR_ZOOM == "auto" and _far_pair_seen(path, segmenter, court, W, H) < FAR_PAIR_MIN):
+        segmenter = FarZoom(segmenter, court, W, H)
+        log.info("far players often missed: looking at the far half twice")
     ball_det = ball_det or BallDetector()
     tracker = ByteTrackTracker(frame_rate=proc_fps / seg_every, lost_track_buffer=45,
                                track_activation_threshold=0.3, high_conf_det_threshold=0.5,
                                minimum_consecutive_frames=2)
     total = max(1, int(info["frames"] / reader.step))
+    whole = getattr(ball_det, "tracker", None)  # ball tracker that reads the video in its own pass
+    share = 0.75 if whole else 1.0  # of this stage's progress bar
 
     obs: list[Obs] = []
     tracks: dict[int, TrackInfo] = {}
@@ -180,8 +220,11 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
         if len(buf) >= BATCH:
             flush()
             if progress and n % 30 == 0:
-                progress(min(1.0, n / total))
+                progress(share * min(1.0, n / total))
     flush()
+    if whole:
+        ball = whole(path, src_fps, min(PROC_FPS, src_fps), n,
+                     (lambda f: progress(share + (1 - share) * f)) if progress else None)
     if progress:
         progress(1.0)
     return Pass1(proc_fps, seg_every, n, W, H, obs, tracks, ball, segmenter.name, ball_det.name)
