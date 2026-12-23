@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY railway/main.py .
 COPY --from=kit detectors.py LICENSE-TrackNetV3 ./
+COPY --from=kit plan_check.py ./
 
 # No Roboflow on the laptop. Ball and person detection run in-process
 # (detectors.py); the only remaining dependency is that /players and /player-breakdown
@@ -45,7 +46,8 @@ RUN python /tmp/patches/replace_ultralytics.py main.py \
  && python /tmp/patches/sync_handlers.py main.py \
  && python /tmp/patches/download_cache.py main.py \
  && python /tmp/patches/parallel_download.py main.py \
- && python /tmp/patches/at_kitchen_line.py main.py
+ && python /tmp/patches/at_kitchen_line.py main.py \
+ && python /tmp/patches/plan_check.py main.py
 
 # Bake the RF-DETR player weights in, so the first request isn't slow and a running
 # server never depends on a download. The ball weights are mounted (docker-compose.yml).
