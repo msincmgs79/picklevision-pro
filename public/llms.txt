@@ -13,7 +13,7 @@
 Recreational and competitive pickleball players who want data-driven feedback and coaching from their own match footage — using just a phone and a tripod.
 
 ## Key facts
-- Pricing: free tier (one full analysis per month); paid Premium and Ultra plans; top-up credits for extra/re-run analyses.
+- Pricing: free tier (one full analysis in total per account); paid Premium and Ultra plans; top-up credits for extra/re-run analyses.
 - Recording: a phone on a tripod placed behind the court; a clear view of the full court gives the best results. No special cameras or wearables.
 - Privacy: match videos are stored privately and are visible only to their owner.
 - DUPR: ratings are AI-generated estimates on the DUPR scale and are not affiliated with or endorsed by DUPR.
