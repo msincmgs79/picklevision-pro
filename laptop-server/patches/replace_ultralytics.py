@@ -125,11 +125,13 @@ BYSTANDER_SHARE = 0.25    # there in this share of the frames = not playing
 
 
 def drop_bystanders(samples, scanned):
-    """Drop people parked beside the court (spectators, coach, umpire): off the
-    court or at a net post, and at the same spot in a quarter of the frames or more."""
+    """Drop people parked beside the court (spectators, coach, umpire): outside a
+    sideline or at a net post, and at the same spot in a quarter of the frames or
+    more. Behind the baselines nobody is dropped: that is where players wait to
+    serve and return."""
     def beside(s):
         at_post = abs(s["cy"] - 22.0) <= 2.0 and min(s["cx"], 20.0 - s["cx"]) <= 2.0
-        return at_post or _court_dist_outside(s["cx"], s["cy"]) > 1.0
+        return at_post or (0.0 <= s["cy"] <= 44.0 and not -1.0 <= s["cx"] <= 21.0)
 
     off = [s for s in samples if beside(s)]
     if not off or scanned < 20:
