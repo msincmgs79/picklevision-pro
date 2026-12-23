@@ -133,7 +133,9 @@ export function derive(tl: VisionTimeline): Derived {
     hitTypes[p.id] = [];
   }
   for (const h of tl.hits) {
-    if (!hitTimes[h.p]) continue;
+    // Count only shots inside a point. Touches between points (fetching or passing
+    // the ball back, warm-up) are not shots.
+    if (!hitTimes[h.p] || h.rally == null) continue;
     hitTimes[h.p].push(h.t);
     if (h.type) hitTypes[h.p].push({ t: h.t, type: h.type });
   }
