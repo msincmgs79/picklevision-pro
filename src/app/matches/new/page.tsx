@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "../../../lib/supabase/client";
 import { isSupabaseConfigured } from "../../../lib/supabase/config";
-import { getPlanState, consumeVideo, MAX_VIDEO_BYTES, PLAN_LABEL, type PlanState } from "../../../lib/plan";
+import { getPlanState, MAX_VIDEO_BYTES, PLAN_LABEL, type PlanState } from "../../../lib/plan";
 import { uploadVideo } from "../../../lib/upload";
+import { clientDelete } from "../../../lib/storage/client";
 
 type Stage = "form" | "uploading" | "saving" | "done" | "error";
 
@@ -115,18 +116,24 @@ export default function NewMatchPage() {
         throw upErr;
       }
 
-      // 3) attach the path to the match
+      // 3) attach the path to the match. The database spends the allowance here
+      //    and refuses if none is left, so undo the upload in that case.
       setStage("saving");
       const { error: updErr } = await supabase
         .from("matches")
         .update({ video_path: path })
         .eq("id", inserted.id);
+      if (updErr?.message === "out_of_videos") {
+        await clientDelete(supabase, path).catch(() => {});
+        await supabase.from("matches").delete().eq("id", inserted.id);
+        router.push("/upgrade");
+        return;
+      }
       if (updErr) throw updErr;
 
       // Optional W/L — separate update so a missing `result` column can't fail the upload.
       if (result) await supabase.from("matches").update({ result }).eq("id", inserted.id);
 
-      await consumeVideo(supabase);
       setStage("done");
       router.push(`/matches/${inserted.id}`);
     } catch (err: any) {

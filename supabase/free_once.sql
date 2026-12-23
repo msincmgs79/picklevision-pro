@@ -1,6 +1,7 @@
 -- Free plan: one video in total per account, instead of one per month.
 -- Paid plans keep their monthly allowance and top-up credits are unchanged.
 -- Run once in the Supabase SQL editor, after profiles.sql and tiers.sql.
+-- consume_video() here is superseded by enforce_video_limit.sql.
 
 begin;
 

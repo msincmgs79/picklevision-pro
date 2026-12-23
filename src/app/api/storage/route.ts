@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "../../../lib/supabase/server";
 import { isSupabaseConfigured } from "../../../lib/supabase/config";
 import { useR2 } from "../../../lib/storage/server";
+import { getPlanState } from "../../../lib/plan";
+import { visionKeys } from "../../../lib/vision";
 
 // R2 presign / delete proxy for the browser. The R2 secrets stay on the server;
 // the client posts here to get a short-lived presigned URL (get/put) or to
@@ -9,6 +11,47 @@ import { useR2 } from "../../../lib/storage/server";
 // mirroring the Supabase Storage RLS policy.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+type Refusal = { error: string; status: number };
+
+// Who may write to a key. A match video can only be uploaded once, for a match
+// the user owns, while they have allowance left. The allowance itself is spent
+// by the charge_match_video database trigger when the video is attached.
+async function refuseWrite(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  path: string,
+  op: string
+): Promise<Refusal | null> {
+  const forbidden: Refusal = { error: "Forbidden.", status: 403 };
+  const vision = path.match(/^[^/]+\/vision\/([0-9a-f-]{36})\/[^/]+$/);
+  const video = path.match(/^[^/]+\/([0-9a-f-]{36})\.[^/]+$/);
+  const matchId = vision?.[1] ?? video?.[1];
+  if (!matchId) return forbidden;
+
+  const { data: match } = await supabase
+    .from("matches")
+    .select("id, video_path")
+    .eq("id", matchId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!match) return forbidden;
+
+  if (vision) {
+    // Match Vision results, saved next to a video that is already attached.
+    if (!match.video_path) return forbidden;
+    const keys = visionKeys(match.video_path, match.id);
+    return path === keys.overlay || path === keys.timeline ? null : forbidden;
+  }
+
+  if (match.video_path) return { error: "This match already has a video.", status: 409 };
+  if (op !== "complete-multipart" && (await getPlanState(supabase)).remaining <= 0) {
+    return { error: "You're out of videos. Upgrade or buy credits to add another.", status: 402 };
+  }
+  return null;
+}
+
+const WRITE_OPS = ["put", "create-multipart", "complete-multipart"];
 
 export async function POST(req: Request) {
   if (!isSupabaseConfigured) {
@@ -57,6 +100,10 @@ export async function POST(req: Request) {
   // A user may only touch objects under their own id prefix.
   if (!path.startsWith(`${user.id}/`)) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  }
+  if (WRITE_OPS.includes(op)) {
+    const refusal = await refuseWrite(supabase, user.id, path, op);
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
   }
 
   try {
