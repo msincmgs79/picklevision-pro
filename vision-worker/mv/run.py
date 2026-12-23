@@ -65,7 +65,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     p1 = run_pass1(path, info, corners, pr, segmenter=segmenter, ball_det=ball_det)
 
     pr.start("events")
-    tid_to_pid, players, ident = resolve(p1, player_names)
+    tid_to_pid, players, ident = resolve(p1, player_names, Court(corners))
     if not players:
         raise RuntimeError("No players found on the court. Check the court corners.")
     tracks = player_tracks(ident, p1.n_frames, p1.seg_every)

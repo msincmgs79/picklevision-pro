@@ -8,6 +8,7 @@ from .court import NET_Y, NVZ
 COURT_LEN = 44.0
 
 SHOT_TYPES = ["Serve", "Return", "Drive", "Drop", "Dink", "Volley", "Lob", "Overhead"]
+REACH_H = 0.18  # how far to the side of their outline a player can hit the ball, in body heights
 KITCHEN_BAND_FT = NVZ + 3.0  # "at the kitchen line" = inside the NVZ or up to 3 ft behind it
 
 
@@ -53,7 +54,8 @@ def _player_at(players_at, k, x, y):
     for pid, o in players_at(k):
         x1, y1, x2, y2 = o.box
         w, h = x2 - x1, y2 - y1
-        if x1 - 0.45 * w <= x <= x2 + 0.45 * w and y1 - 0.35 * h <= y <= y2 + 0.05 * h:
+        reach = max(0.45 * w, REACH_H * h)  # side-on, a player looks narrow but reaches as far
+        if x1 - reach <= x <= x2 + reach and y1 - 0.35 * h <= y <= y2 + 0.05 * h:
             d = np.hypot(x - (x1 + x2) / 2, y - (y1 + 0.35 * h))
             low = y > y1 + 0.78 * h
             if best is None or d < best[0]:

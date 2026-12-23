@@ -17,12 +17,15 @@ from __future__ import annotations
 
 import itertools
 from collections import defaultdict
+from dataclasses import replace
 
 import cv2
 import numpy as np
 
-from .court import NET_Y, on_court
+from .court import COURT_L, COURT_W, NET_Y, on_court
 
+FAR_DEPTH_ERR_FT = 14.0  # the net can hide a far player's feet: they then seem this much further back
+END_FT = 12.0            # furthest anyone stands behind their baseline
 MAX_SPEED_FT_S = 26.0  # ~8 m/s, faster than any player moves
 CHANGEOVER_GAP_S = 12.0   # fewer than P players on court for this long = break / changeover
 MIN_PHASE_S = 20.0        # shorter phases are merged into a neighbour
@@ -34,15 +37,81 @@ def _bhatt(a, b):
     return float(cv2.compareHist(a.astype(np.float32), b.astype(np.float32), cv2.HISTCMP_BHATTACHARYYA))
 
 
-def _candidates(p1):
+def _at_net_post(obs, ft=4.0):
+    """Someone standing at the end of the net (umpire, spectator): on or outside a
+    sideline and level with the net nearly all the time. Players only pass there."""
+    at = [abs(o.court[1] - NET_Y) <= ft and not 1.0 < o.court[0] < COURT_W - 1.0 for o in obs]
+    return float(np.mean(at)) > 0.8
+
+
+def _heights_ft(obs, court):
+    """Rough height of a person in feet, from the size of a foot of court where they stand."""
+    foot = np.array([o.foot for o in obs], np.float32)
+    at = np.array([o.court for o in obs], np.float32)
+    px = np.zeros(len(obs))
+    for d in ((1.0, 0.0), (0.0, 1.0)):  # the court is seen at an angle: use the longer side
+        px = np.maximum(px, np.hypot(*(court.to_image(at + np.float32(d)) - foot).T))
+    return np.array([o.box[3] - o.box[1] for o in obs]) / np.maximum(px, 1e-3)
+
+
+def _drop_spectator(obs, court, proc_fps, size=None, win_s=4.0, still_ft=1.5):
+    """Leave out the stretches of a track where it is on a spectator beside or behind the
+    court: sitting (8 s or more), or standing on one spot (20 s or more). The tracker can
+    slide from a player to a spectator, so this looks at 4 s at a time, not the whole track.
+    A server can stoop near the line, and the edge of the picture can cut a player short, so
+    "sitting" only counts well away from the lines and with the whole person in view."""
+    pos = np.array([o.court for o in obs])
+    inside = (pos[:, 0] > 0) & (pos[:, 0] < COURT_W) & (pos[:, 1] > 0) & (pos[:, 1] < COURT_L)
+    tall = _heights_ft(obs, court) if court is not None else None
+    away = (pos[:, 1] < -6) | (pos[:, 1] > COURT_L + 6) | (pos[:, 0] < -3) | (pos[:, 0] > COURT_W + 3)
+    box = np.array([o.box for o in obs])
+    whole = np.ones(len(obs), bool)
+    if size is not None:
+        whole = (box[:, 0] > 3) & (box[:, 1] > 3) & (box[:, 2] < size[0] - 3) & (box[:, 3] < size[1] - 3)
+    win = np.array([o.k for o in obs]) // int(win_s * proc_fps)
+    sit, still = {}, {}
+    for w in np.unique(win):
+        m = win == w
+        out = inside[m].mean() <= 0.2
+        spread = np.percentile(pos[m], 90, axis=0) - np.percentile(pos[m], 10, axis=0)
+        sit[w] = (out and tall is not None and (away & whole)[m].mean() > 0.8
+                  and np.median(tall[m]) < 4.0)
+        still[w] = out and float(np.hypot(*spread)) < still_ft
+    drop = np.zeros(len(obs), bool)
+    for flag, need in ((sit, 2), (still, 5)):
+        run = []
+        for w in [*sorted(flag), None]:
+            if w is not None and flag[w] and (not run or w == run[-1] + 1):
+                run.append(w)
+                continue
+            if len(run) >= need:
+                idx = np.nonzero((win >= run[0]) & (win <= run[-1]))[0]
+                spot = np.median(pos[idx], axis=0)
+                lo, hi = idx[0], idx[-1]  # and the moments either side on the same spot
+                while lo > 0 and np.hypot(*(pos[lo - 1] - spot)) < 3.0:
+                    lo -= 1
+                while hi < len(obs) - 1 and np.hypot(*(pos[hi + 1] - spot)) < 3.0:
+                    hi += 1
+                drop[lo:hi + 1] = True
+            run = [w] if w is not None and flag[w] else []
+    return [o for o, d in zip(obs, drop) if not d]
+
+
+def _candidates(p1, court=None):
     by_tid = defaultdict(list)
     for o in p1.obs:
         by_tid[o.tid].append(o)
     cands = []
     for tid, ti in p1.tracks.items():
         if ti.n >= 6 and ti.n_on >= max(5, 0.5 * ti.n):
-            on = sorted((o for o in by_tid[tid] if on_court(*o.court)), key=lambda o: o.k)
+            # A far server's feet can be hidden by the net, which puts them too far back:
+            # keep them, but no further behind the baseline than anyone really stands.
+            on = sorted((replace(o, court=(o.court[0], float(np.clip(o.court[1], -END_FT, COURT_L + END_FT))))
+                         for o in by_tid[tid] if on_court(*o.court, end_margin=20.0)), key=lambda o: o.k)
             if not on:
+                continue
+            on = _drop_spectator(on, court, p1.proc_fps, (p1.width, p1.height))
+            if len(on) < 5 or _at_net_post(on):
                 continue
             hist = np.mean(ti.hists, 0) if ti.hists else None
             cands.append({"tid": tid, "obs": on, "hist": hist})
@@ -89,7 +158,8 @@ def _phases(cands, P, n_frames, seg_every, proc_fps, all_tracks=None):
     for obs in (all_tracks or [c["obs"] for c in cands]):
         side = [(o.k, o.court[1]) for o in obs if abs(o.court[1] - NET_Y) > 5 and -12 < o.court[0] < 32]
         for (k0, y0), (k1, y1) in zip(side, side[1:]):
-            if (y0 < NET_Y) != (y1 < NET_Y):
+            # quicker than anyone can run it: the tracker jumped from one person to another
+            if (y0 < NET_Y) != (y1 < NET_Y) and k1 - k0 >= 10.0 / MAX_SPEED_FT_S * proc_fps:
                 cross.append((k0 + k1) // 2 // seg_every)
     cross.sort()
     span = int(40 * seg_fps)
@@ -135,6 +205,26 @@ def _phases(cands, P, n_frames, seg_every, proc_fps, all_tracks=None):
     return phases, crossings
 
 
+def _by_end(cs, k):
+    ends = {True: [], False: []}
+    for c in sorted(cs, key=lambda c: -c["n"]):
+        o = c["obs"][int(np.argmin(np.abs(c["frames"] - k)))]
+        ends[o.court[1] >= NET_Y].append(c)
+    return ends
+
+
+def _two_each_end(cs, k):
+    return min(len(e) for e in _by_end(cs, k).values()) >= 2
+
+
+def _pick_seeds(cs, P, k):
+    """The P longest tracks at one moment; in doubles two at each end, if there are."""
+    if P == 4 and _two_each_end(cs, k):
+        ends = _by_end(cs, k)
+        return ends[True][:2] + ends[False][:2]
+    return sorted(cs, key=lambda c: -c["n"])[:P]
+
+
 def _stitch(pieces, P, n_frames, seg_every, proc_fps):
     """Stitch tracker fragments within one phase into up to P identities."""
     if not pieces:
@@ -147,12 +237,14 @@ def _stitch(pieces, P, n_frames, seg_every, proc_fps):
     best_k, best_score = None, -1
     for k, cs in present.items():
         if len(cs) >= P:
-            sc = sum(sorted((length[id(c)] for c in cs), reverse=True)[:P])
+            sc = sum(length[id(c)] for c in _pick_seeds(cs, P, k * seg_every))
+            if P == 4 and _two_each_end(cs, k * seg_every):
+                sc += 1e6  # doubles: such a moment beats any other
             if sc > best_score:
                 best_k, best_score = k, sc
     if best_k is None:
         best_k = max(present, key=lambda k: (len(present[k]), sum(length[id(c)] for c in present[k])))
-    seeds = sorted(present[best_k], key=lambda c: -c["n"])[:P]
+    seeds = _pick_seeds(present[best_k], P, best_k * seg_every)
     seed_ids = {id(c) for c in seeds}
 
     nseg = n_frames // seg_every + 2
@@ -174,7 +266,7 @@ def _stitch(pieces, P, n_frames, seg_every, proc_fps):
         return ident["obs"][min(js, key=lambda x: abs(ks[x] - k))]
 
     rest = sorted((c for c in pieces if id(c) not in seed_ids), key=lambda c: -c["n"])
-    for c in rest:
+    def place(c, limit):
         segs = (c["frames"] // seg_every).astype(int)
         best = None
         for i, ident in enumerate(ids):
@@ -188,7 +280,10 @@ def _stitch(pieces, P, n_frames, seg_every, proc_fps):
             if ref is not None:
                 a, b = (o0, ref) if abs(ref.k - o0.k) <= abs(ref.k - o1.k) else (o1, ref)
                 dt = max(1e-3, abs(a.k - b.k) / proc_fps)
-                dist = float(np.hypot(a.court[0] - b.court[0], a.court[1] - b.court[1]))
+                dy = abs(a.court[1] - b.court[1])
+                if max(a.court[1], b.court[1]) < NET_Y:
+                    dy = max(0.0, dy - FAR_DEPTH_ERR_FT)
+                dist = float(np.hypot(a.court[0] - b.court[0], dy))
                 if dist / dt > MAX_SPEED_FT_S and dt < 10:
                     pen = 0.6
                 elif dt < 10:
@@ -199,8 +294,8 @@ def _stitch(pieces, P, n_frames, seg_every, proc_fps):
             cost = app + pen
             if best is None or cost < best[0]:
                 best = (cost, i)
-        if best is None or best[0] > 0.75:
-            continue  # bystander / ball kid / unmatched
+        if best is None or best[0] > limit:
+            return False  # bystander / ball kid / unmatched
         ident = ids[best[1]]
         ident["pieces"].append(c)
         ident["occ"][segs] = True
@@ -213,6 +308,21 @@ def _stitch(pieces, P, n_frames, seg_every, proc_fps):
                 w = ident["w"]
                 ident["hist"] = (ident["hist"] * w + c["hist"] * c["n"]) / (w + c["n"])
         ident["w"] += c["n"]
+        return True
+
+    left = [c for c in rest if not place(c, 0.75)]
+    # A track that overlaps someone's for part of its life (the tracker slid from one person
+    # to another): use the part where that player is missing, if the clothes clearly fit.
+    for c in left:
+        segs = (c["frames"] // seg_every).astype(int)
+        opts = []
+        for ident in ids:
+            free = ~ident["occ"][segs]
+            if free.sum() >= max(15, 0.2 * len(segs)) and not free.all():
+                opts.append((_bhatt(c["hist"], ident["hist"]), free))
+        for _, free in sorted(opts, key=lambda o: o[0]):
+            if place(_piece(c["tid"], [o for o, f in zip(c["obs"], free) if f], c["hist"]), 0.45):
+                break
     for ident in ids:
         ident["obs"].sort(key=lambda o: o.k)
         ident["near"] = float(np.mean([o.court[1] for o in ident["obs"]])) >= NET_Y
@@ -274,9 +384,9 @@ class _Template:
         return s / max(w, 1e-9)
 
 
-def resolve(p1, player_names: dict | None = None):
+def resolve(p1, player_names: dict | None = None, court=None):
     seg_every = p1.seg_every
-    cands = _candidates(p1)
+    cands = _candidates(p1, court)
     if not cands:
         return {}, [], {}
 
