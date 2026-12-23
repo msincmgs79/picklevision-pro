@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 // Client + server shared types and helpers for the inference backend
 // (the FastAPI service on Railway: /infer = ball detection, /analyze-shots = Gemini).
 
@@ -131,6 +133,14 @@ function baseUrl(raw: string): string | null {
 export function inferEndpoint(): string | null {
   const b = baseUrl(process.env.RAILWAY_INFERENCE_URL || "");
   return b ? `${b}/infer` : null;
+}
+
+// Headers for calling the analysis server from the browser. It checks the app
+// login to confirm the video belongs to one of the user's matches.
+export async function analysisHeaders(supabase: SupabaseClient): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  return { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) };
 }
 
 // Browser-callable endpoints. NEXT_PUBLIC_ is inlined at build time so the
