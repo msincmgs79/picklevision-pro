@@ -56,7 +56,9 @@ scoring, worked out from who serves next and from where. `shown` says whether th
 and `reason` why not: `camera_angle` (not filmed from behind the court), `low_confidence`,
 `too_few_points`, `not_doubles`, `no_ball`, `several_games` or `error`. When it is hidden, `final`
 and `points` are empty. It counts from the start of the video. Games are to 11, win by 2: when the video
-runs on after the last point, a score that finishes the game is preferred. Rally scoring is not supported.
+runs on after the last point, a score that finishes the game is preferred.
+When the video stops right after a rally on game point, the server is taken to have won it unless the clues say otherwise.
+`finished` is true when the score shown ends a game. Rally scoring is not supported.
 
 
 
