@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 
 $root = "$env:USERPROFILE\picklevision-gpu"
 $src = "$root\vision-src"
-$model = "$root\backend\railway\models\best.pt"
+$model = "$root\models\tracknet-pv1.pt"
 
 if (-not (Test-Path $src)) {
   git clone --depth 1 --branch $Branch --filter=blob:none --sparse https://github.com/msincmgs79/picklevision-pro.git $src
@@ -21,7 +21,7 @@ $keep = @()
 if (Test-Path .env) { $keep = Get-Content .env | Where-Object { $_ -match '^SUPABASE_(URL|ANON_KEY)=' } }
 if (-not ($keep -match '^SUPABASE_URL=')) { $keep += "SUPABASE_URL=" + (Read-Host "Supabase project URL (https://<id>.supabase.co)") }
 if (-not ($keep -match '^SUPABASE_ANON_KEY=')) { $keep += "SUPABASE_ANON_KEY=" + (Read-Host "Supabase anon (public) key") }
-if (-not (Test-Path $model)) { Write-Host "Ball model not found at $model - Match Vision will run without ball features." -ForegroundColor Yellow; New-Item -ItemType File -Force "$src\no-ball.pt" | Out-Null; $model = "$src\no-ball.pt" }
+if (-not (Test-Path $model)) { throw "Ball tracker not found at $model. Copy tracknet-pv1.pt there (backup: G:\My Drive\Picklevision\models), then re-run." }
 ($keep + "BALL_MODEL_FILE=$model") | Set-Content -Encoding ascii .env
 
 docker compose up -d --build

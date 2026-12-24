@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility,video \
     VISION_DATA_DIR=/data/jobs \
     VISION_CACHE_DIR=/data/vcache \
-    BALL_MODEL=/models/best.pt
+    BALL_MODEL=/models/tracknet-pv1.pt
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg libgl1 libglib2.0-0 fonts-dejavu-core curl \
@@ -17,11 +17,6 @@ WORKDIR /app
 RUN pip install --no-cache-dir torch torchvision
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-
-# Optional: today's PickleVision v1 ball model runs through Ultralytics (AGPL-3.0).
-# Build with --build-arg LEGACY_BALL=0 to leave it out (ball features switch off).
-ARG LEGACY_BALL=1
-RUN if [ "$LEGACY_BALL" = "1" ]; then pip install --no-cache-dir ultralytics==8.4.56 && pip install --no-cache-dir "opencv-python>=4.10,<5"; fi
 
 # Bake the RF-DETR-Seg weights into the image (pinned by the rfdetr version), so
 # a running worker never depends on a model download.

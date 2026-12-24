@@ -17,8 +17,8 @@ services:
       VISION_UNLOAD_IDLE_S: "900"
     volumes:
       - vision-data:/data
-      # Today's ball model, read from the backend checkout (not copied into git).
-      - "${BALL_MODEL_FILE:-../../backend/railway/models/best.pt}:/models/best.pt:ro"
+      # Our ball tracker's weights (not in git).
+      - "${BALL_MODEL_FILE:-../../models/tracknet-pv1.pt}:/models/tracknet-pv1.pt:ro"
     ports:
       - "127.0.0.1:8001:8001"
     deploy:

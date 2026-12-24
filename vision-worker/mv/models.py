@@ -1,5 +1,4 @@
-"""Model wrappers. Every model here is licensed for a paid product, except the
-optional legacy ball model (see BallDetector)."""
+"""Model wrappers. Every model here is licensed for a paid product."""
 from __future__ import annotations
 
 import logging
@@ -148,60 +147,16 @@ def _same_person(a, b):
 
 
 class BallDetector:
-    """Up to 5 ball candidates per frame (best first); the pipeline picks one.
+    """PickleVision's own ball tracker (mv/tracknet.py): up to 5 candidates per frame, best
+    first; the pipeline picks one. It reads the whole video itself, in its own pass.
 
-    Uses PickleVision v1 (models/best.pt, the same model the analysis backend
-    uses today) through Ultralytics when BALL_MODEL points at it. Ultralytics is
-    AGPL-3.0: this is a stop-gap until the TrackNetV3 (MIT) swap. With no model,
-    ball features are switched off and the rest of Match Vision still works.
-
-    BALL_BACKEND=tracknet uses our own TrackNetV3-style tracker instead (mv/tracknet.py);
-    BALL_MODEL must then point at its weights. It reads the whole video itself: `tracker`.
+    BALL_MODEL points at the weights. A missing or wrong file stops the job, so a match
+    never quietly comes back with no ball.
     """
 
     def __init__(self):
-        self.path = os.getenv("BALL_MODEL", "/models/best.pt")
-        self.imgsz = int(os.getenv("BALL_IMGSZ", "1280"))
-        self.conf = float(os.getenv("BALL_CONF", "0.20"))
-        self.max_area = float(os.getenv("BALL_MAX_AREA", "4000"))
-        self.model = None
-        self.tracker = None
-        self.name = "none"
-        backend = os.getenv("BALL_BACKEND", "yolo").lower()
-        if backend not in ("yolo", "tracknet"):
-            raise ValueError(f"unknown BALL_BACKEND {backend}")
-        if backend == "tracknet":
-            from .tracknet import BallTracker  # noqa: WPS433
+        from .tracknet import BallTracker  # noqa: WPS433
 
-            # A missing or wrong file must stop the job, not quietly give a match with no ball.
-            self.tracker = BallTracker(self.path, float(os.getenv("BALL_TRACKNET_CONF", "0.4")), DEVICE)
-            self.name = "tracknet-v3-pv1"
-        elif os.path.exists(self.path):
-            try:
-                from ultralytics import YOLO  # noqa: WPS433
-
-                self.model = YOLO(self.path)
-                self.name = "picklevision-v1"
-            except Exception as e:
-                log.warning("ball model unavailable: %s", e)
-
-    @property
-    def available(self) -> bool:
-        return self.model is not None
-
-    def __call__(self, frames_bgr: list[np.ndarray]):
-        if self.model is None:
-            return [[] for _ in frames_bgr]
-        dev = 0 if DEVICE.startswith("cuda") else "cpu"
-        results = self.model.predict(frames_bgr, imgsz=self.imgsz, conf=self.conf, device=dev, verbose=False)
-        out = []
-        for r in results:
-            cands = []
-            for b in r.boxes:
-                x1, y1, x2, y2 = (float(v) for v in b.xyxy[0])
-                if (x2 - x1) * (y2 - y1) > self.max_area:
-                    continue
-                cands.append(((x1 + x2) / 2, (y1 + y2) / 2, float(b.conf[0])))
-            cands.sort(key=lambda c: -c[2])
-            out.append(cands[:5])  # several candidates: bright shoes can outscore the real ball
-        return out
+        path = os.getenv("BALL_MODEL", "/models/tracknet-pv1.pt")
+        self.tracker = BallTracker(path, float(os.getenv("BALL_TRACKNET_CONF", "0.4")), DEVICE)
+        self.name = "tracknet-v3-pv1"
