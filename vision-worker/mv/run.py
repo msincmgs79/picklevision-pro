@@ -15,9 +15,10 @@ import numpy as np
 from . import __version__
 from .analyze import run_pass1
 from .court import Court
-from .events import ball_activity, classify_shots, clean_ball, detect_events, held_frames, pick_ball, rallies_from_hits
+from .events import ball_activity, classify_shots, clean_ball, detect_events, held_frames, pick_ball, rallies_from_hits, rallies_from_play
 from .identity import resolve
 from .render import render
+from .play import find_play
 from .stats import build_timeline, movement, player_tracks, thumb
 from .video import download, geometry, probe, to_sdr, to_square_pixels
 
@@ -111,8 +112,15 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     hits = [e for e in events if e["kind"] == "hit"]
     bounces = [e for e in events if e["kind"] == "bounce"]
     activity = ball_activity(in_play, p1.proc_fps, info["width"]) if p1.ball_name != "none" else None
-    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, {p["id"]: p["team"] for p in players}, activity, ball=ball,
-                                tidy=p1.ball_name.startswith("tracknet"))
+    team_of = {p["id"]: p["team"] for p in players}
+    play, unknown = None, []
+    if p1.ball_name.startswith("tracknet"):
+        play, unknown = find_play(tracks, ball, activity, hits, court, p1.proc_fps, p1.n_frames)
+    if play:
+        rallies = rallies_from_play(play, hits, p1.proc_fps, team_of, ball)
+    else:  # not four players: the ball alone
+        rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, team_of, activity, ball=ball,
+                                    tidy=p1.ball_name.startswith("tracknet"))
     hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
     classify_shots(hits, ball, p1.proc_fps, court, info["height"],
                    in_play if p1.ball_name.startswith("tracknet") else None)
@@ -139,6 +147,8 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
+    # moments that are neither clearly play nor clearly rest: the app must not say "between points"
+    timeline["unknown"] = [{"start": round(a, 2), "end": round(b, 2)} for a, b in unknown]
     pr(1.0)
 
     pr.start("render")

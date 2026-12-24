@@ -433,6 +433,45 @@ def _short_points(points, hits, ball, fps, team_of, pause_s=6.0, reply_s=2.5):
     return sorted(out, key=lambda p: p[0])
 
 
+def _clean_touches(rh, fps, ball, team_of):
+    """Leave out the server bouncing the ball before the serve, and double-counted hits."""
+    rh = list(rh)
+    # leading same-team run = pre-serve bounces: keep the last one as the serve
+    # only quick runs (bounce rhythm, < 1.5 s apart): a long same-team run means
+    # the other team's hits were missed, not that these are pre-serve bounces
+    while (len(rh) >= 2 and team_of.get(rh[0]["player"]) is not None
+           and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"])
+           and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
+        rh.pop(0)
+    # the server bouncing the ball before serving: same player again within 3 s
+    while (len(rh) >= 2 and rh[0]["player"] == rh[1]["player"] and (rh[1]["k"] - rh[0]["k"]) / fps < 3.0
+           and _stayed_near(rh[0], rh[1], ball)):
+        rh.pop(0)
+    clean = []
+    for h in rh:
+        if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
+            clean[-1] = h  # keep the second: the first is usually the bounce before it
+            continue
+        clean.append(h)
+    return clean
+
+
+def rallies_from_play(play, hits, fps, team_of, ball):
+    """Rallies whose start and end were judged from the players and the ball (see play.py).
+
+    The rally stands even when the ball was lost and no shot was seen; it is then marked
+    source "players", so nothing downstream takes its shot count as complete."""
+    out = []
+    for n, (start, end) in enumerate(play, 1):
+        rh = [h for h in hits if start - 0.7 <= h["k"] / fps <= end + 0.3 and "rally" not in h]
+        rh = _clean_touches(_drop_carry(rh, fps, ball) if rh else [], fps, ball, team_of)
+        for j, h in enumerate(rh):
+            h["rally"], h["idx"] = n, j
+        out.append({"n": n, "start": round(start, 2), "end": round(end, 2), "shots": len(rh),
+                    "source": "ball" if len(rh) >= 2 else "players"})
+    return out
+
+
 def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_s=2.5, min_len_s=2.5, ball=None, tidy=False):
     """Find rallies.
 
@@ -483,23 +522,7 @@ def rallies_from_hits(hits, fps, n_frames, team_of=None, activity=None, max_gap_
         if rh and not kept:
             continue  # only ball handling: not a point
         rh = kept
-        # leading same-team run = pre-serve bounces: keep the last one as the serve
-        # only quick runs (bounce rhythm, < 1.5 s apart): a long same-team run means
-        # the other team's hits were missed, not that these are pre-serve bounces
-        while (len(rh) >= 2 and team_of.get(rh[0]["player"]) is not None
-               and team_of.get(rh[0]["player"]) == team_of.get(rh[1]["player"])
-               and (rh[1]["k"] - rh[0]["k"]) / fps < 1.5):
-            rh.pop(0)
-        # the server bouncing the ball before serving: same player again within 3 s
-        while (len(rh) >= 2 and rh[0]["player"] == rh[1]["player"] and (rh[1]["k"] - rh[0]["k"]) / fps < 3.0
-               and _stayed_near(rh[0], rh[1], ball)):
-            rh.pop(0)
-        clean = []
-        for h in rh:
-            if clean and team_of.get(h["player"]) == team_of.get(clean[-1]["player"]) and (h["k"] - clean[-1]["k"]) / fps < 0.8:
-                clean[-1] = h  # keep the second: the first is usually the bounce before it
-                continue
-            clean.append(h)
+        clean = _clean_touches(rh, fps, ball, team_of)
         for part in (_split_at_serve(clean, ball, fps) if tidy else [clean]):
             start_k = part[0]["k"] - int(fps * 0.6) if part else a
             end_k = min(b, part[-1]["k"] + int(fps * 2.0)) if part else b
