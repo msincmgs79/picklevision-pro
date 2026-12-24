@@ -47,7 +47,16 @@ For more than one GPU, swap the in-process queue in `app.py` for a shared queue
 `VISION_PROC_FPS` (30), `VISION_SEG_FPS` (15), `VISION_OUT_WIDTH` (1280),
 `SEG_MODEL_SIZE` (small), `SEG_THRESHOLD` (0.4),
 `BALL_TRACKNET_CONF` (0.4),
-`VISION_UNLOAD_IDLE_S` (900, frees GPU memory when idle), `ALLOWED_MEDIA_HOSTS`.
+`VISION_UNLOAD_IDLE_S` (900, frees GPU memory when idle), `ALLOWED_MEDIA_HOSTS`,
+`VISION_SCORE` (0; 1 adds the estimated score below).
+
+## Estimated score (off by default)
+With `VISION_SCORE=1` the timeline gets a `score` entry (`mv/scoring.py`): doubles with side-out
+scoring, worked out from who serves next and from where. `shown` says whether the app may show it
+and `reason` why not: `camera_angle` (not filmed from behind the court), `low_confidence`,
+`too_few_points`, `not_doubles`, `no_ball`, `several_games` or `error`. When it is hidden, `final`
+and `points` are empty. It counts from the start of the video. Games are to 11, win by 2: when the video
+runs on after the last point, a score that finishes the game is preferred. Rally scoring is not supported.
 
 
 
