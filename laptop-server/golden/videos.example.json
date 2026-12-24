@@ -1,0 +1,7 @@
+[
+  {
+    "name": "match-01-daylight",
+    "videoUrl": "https://<signed-url-from-the-app-or-supabase>",
+    "corners": [[412, 230], [1508, 228], [1820, 1010], [96, 1015]]
+  }
+]

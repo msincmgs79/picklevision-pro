@@ -108,10 +108,8 @@ def _outline_and_foot(mask_full, box, W, H):
 FAR_PAIR_MIN = 0.5
 
 
-def _far_pair_seen(path, segmenter, court, W, H, samples=96):
-    """How often (0-1) the person model sees two people on the far half of the court,
-    from moments spread over the video. Where it already does, a second look at the far
-    half finds nobody new and only adds noise."""
+def _sample_feet(path, segmenter, court, W, H, samples=96):
+    """Where people stand (court feet) in moments spread over the video: one array per moment."""
     cap = cv2.VideoCapture(path)
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     seen, buf = [], []
@@ -119,8 +117,7 @@ def _far_pair_seen(path, segmenter, court, W, H, samples=96):
     def flush():
         for frame_people in segmenter(buf) if buf else []:
             feet = [_outline_and_foot(p.mask, p.box, W, H)[1] for p in frame_people]
-            at = court.to_court(feet) if feet else []
-            seen.append(sum(-1 <= x <= 21 and -4 <= y <= 22 for x, y in at) >= 2)
+            seen.append(court.to_court(feet) if feet else np.zeros((0, 2), np.float32))
         buf.clear()
 
     for i in range(samples):
@@ -132,9 +129,35 @@ def _far_pair_seen(path, segmenter, court, W, H, samples=96):
             flush()
     flush()
     cap.release()
-    share = float(np.mean(seen)) if seen else 1.0
-    log.info("two far players seen in %.0f%% of %d sampled moments", 100 * share, len(seen))
+    return seen
+
+
+def _far_pair_seen(feet):
+    """How often (0-1) the person model sees two people on the far half of the court.
+    Where it already does, a second look at the far half finds nobody new and only adds noise."""
+    share = float(np.mean([sum(-1 <= x <= 21 and -4 <= y <= 22 for x, y in at) >= 2 for at in feet])) if feet else 1.0
+    log.info("two far players seen in %.0f%% of %d sampled moments", 100 * share, len(feet))
     return share
+
+
+MISFIT_MAX = 0.15
+MISFIT = ("The court corners don't match where the players are. On the match page, press Recalibrate and "
+          "tap the 4 corners of the court they are playing on, then start Match Vision again.")
+
+
+def check_corners(corners, W, H, feet):
+    """Stop instead of making a bad video when the tapped court can't be right.
+    With correct corners someone was seen on both halves in 30-100% of moments (23 matches);
+    with the court drawn too high, too low or off to one side, mostly in under 15%."""
+    if any(not (-2 <= x <= W + 2 and -2 <= y <= H + 2) for x, y in corners):
+        log.warning("corners %s are outside the %dx%d picture", corners, W, H)
+        raise ValueError(MISFIT)
+    both = [any(-2 <= x <= 22 and -8 <= y <= 22 for x, y in at) and any(-2 <= x <= 22 and 22 < y <= 52 for x, y in at)
+            for at in feet]
+    share = float(np.mean(both)) if both else 1.0
+    log.info("players on both halves of the court in %.0f%% of moments", 100 * share)
+    if share < MISFIT_MAX:
+        raise ValueError(MISFIT)
 
 
 def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, ball_det=None) -> Pass1:
@@ -145,7 +168,9 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
     W, H = info["width"], info["height"]
     court = Court(corners)
     segmenter = segmenter or PersonSegmenter()
-    if FAR_ZOOM == "1" or (FAR_ZOOM == "auto" and _far_pair_seen(path, segmenter, court, W, H) < FAR_PAIR_MIN):
+    feet = _sample_feet(path, segmenter, court, W, H)
+    check_corners(corners, W, H, feet)
+    if FAR_ZOOM == "1" or (FAR_ZOOM == "auto" and _far_pair_seen(feet) < FAR_PAIR_MIN):
         segmenter = FarZoom(segmenter, court, W, H)
         log.info("far players often missed: looking at the far half twice")
     ball_det = ball_det or BallDetector()
@@ -153,20 +178,16 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
                                track_activation_threshold=0.3, high_conf_det_threshold=0.5,
                                minimum_consecutive_frames=2)
     total = max(1, int(info["frames"] / reader.step))
-    whole = getattr(ball_det, "tracker", None)  # ball tracker that reads the video in its own pass
-    share = 0.75 if whole else 1.0  # of this stage's progress bar
+    share = 0.75  # of this stage's progress bar; the ball tracker's own pass is the rest
 
     obs: list[Obs] = []
     tracks: dict[int, TrackInfo] = {}
-    ball: list = []
     buf: list = []
 
     def flush():
         if not buf:
             return
         frames = [f for _, f in buf]
-        balls = ball_det(frames) if ball_det.available else [[] for _ in frames]
-        ball.extend(balls)
         seg_idx = [i for i, (k, _) in enumerate(buf) if k % seg_every == 0]
         if seg_idx:
             people_lists = segmenter([frames[i] for i in seg_idx])
@@ -222,9 +243,8 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
             if progress and n % 30 == 0:
                 progress(share * min(1.0, n / total))
     flush()
-    if whole:
-        ball = whole(path, src_fps, min(PROC_FPS, src_fps), n,
-                     (lambda f: progress(share + (1 - share) * f)) if progress else None)
+    ball = ball_det.tracker(path, src_fps, min(PROC_FPS, src_fps), n,
+                            (lambda f: progress(share + (1 - share) * f)) if progress else None)
     if progress:
         progress(1.0)
     return Pass1(proc_fps, seg_every, n, W, H, obs, tracks, ball, segmenter.name, ball_det.name)

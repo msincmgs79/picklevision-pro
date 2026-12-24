@@ -52,7 +52,7 @@ Browser → Vercel → Railway /track,/players,/infer  (samples frames, unchange
    `scaledown_window` for scale-to-zero) that loads both models once per container
    and exposes a web endpoint `POST /detect` taking `{frames: [b64...], model:
    "ball"|"person"}` → returns detections per frame. Use the `inference` package or
-   ONNX/Ultralytics to run the weights on GPU.
+   ONNX to run the weights on GPU.
 4. `modal deploy` → get the endpoint URL + set an auth secret.
 5. **Railway env:** add `SELFHOST_INFERENCE_URL` + `SELFHOST_INFERENCE_KEY`.
 6. **Backend (`main.py`):** behind an env flag `USE_SELFHOST_INFERENCE`, route

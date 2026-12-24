@@ -1,0 +1,67 @@
+# PickleVision analysis API — laptop (NVIDIA GPU) build.
+# The backend branch's code (railway/main.py) with the CUDA build of PyTorch, and with
+# its Ultralytics models replaced by our ball tracker and RF-DETR (detectors.py).
+# Build context = a checkout of the backend branch.
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    ffmpeg \
+    libsm6 \
+    libxext6 \
+    libxrender-dev \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=kit requirements.txt .
+
+# PyPI's Linux torch wheels are the CUDA build and bring their own CUDA runtime
+# (nvidia-* packages); the host only needs a current NVIDIA driver + Docker
+# Desktop's WSL2 GPU support. (Railway's Dockerfile forces the CPU-only build.)
+RUN pip install --no-cache-dir torch torchvision
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY railway/main.py .
+COPY --from=kit detectors.py display_video.py LICENSE-TrackNetV3 ./
+COPY --from=kit plan_check.py ./
+
+# No Roboflow on the laptop. Ball and person detection run in-process
+# (detectors.py); the only remaining dependency is that /players and /player-breakdown
+# refuse to start ("Roboflow is not configured.") when
+# ROBOFLOW_API_KEY is empty, even though they use the local person model. Relax that
+# gate to "only when local person detection is off". Fails the build if the line
+# changes upstream, so this can't silently stop applying.
+RUN test "$(grep -c 'if not ROBOFLOW_API_KEY:' main.py)" = "2" \
+ && sed -i 's/if not ROBOFLOW_API_KEY:/if not USE_LOCAL_PERSON and not ROBOFLOW_API_KEY:/' main.py \
+ && test "$(grep -c 'if not USE_LOCAL_PERSON and not ROBOFLOW_API_KEY:' main.py)" = "2" \
+ && python -c "import ast; ast.parse(open('main.py').read())"
+
+# Accuracy fixes for the per-player cards (see patches/*.py for the why). Each
+# script exits non-zero if the code it targets has changed, failing the build.
+COPY --from=kit patches/ /tmp/patches/
+RUN python /tmp/patches/replace_ultralytics.py main.py \
+ && python /tmp/patches/player_slots_track.py main.py \
+ && python /tmp/patches/rating_anchor.py main.py \
+ && python /tmp/patches/sync_handlers.py main.py \
+ && python /tmp/patches/download_cache.py main.py \
+ && python /tmp/patches/parallel_download.py main.py \
+ && python /tmp/patches/at_kitchen_line.py main.py \
+ && python /tmp/patches/plan_check.py main.py \
+ && python /tmp/patches/display_video.py main.py detectors.py
+
+# Bake the RF-DETR player weights in, so the first request isn't slow and a running
+# server never depends on a download. The ball weights are mounted (docker-compose.yml).
+ARG PERSON_MODEL_SIZE=small
+ENV PERSON_MODEL_SIZE=${PERSON_MODEL_SIZE} PERSON_WEIGHTS=/weights/rf-detr-person.pth BALL_MODEL_PATH=/models/tracknet-pv1.pt
+RUN mkdir -p /weights && curl -fsSL -o ${PERSON_WEIGHTS} https://storage.googleapis.com/rfdetr/${PERSON_MODEL_SIZE}_coco/checkpoint_best_regular.pth \
+ && python -c "import detectors, numpy as np; detectors.DEVICE='cpu'; detectors.find_people(np.zeros((480, 640, 3), np.uint8))"
+
+# Licence gate: this image must not contain Ultralytics (AGPL-3.0).
+RUN ! pip show ultralytics >/dev/null 2>&1 && ! grep -rqi ultralytics main.py && ! find / -xdev \( -name 'yolo*.pt' -o -name best.pt \) | grep -q .
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD python -c "import requests; requests.get('http://localhost:8000/health', timeout=5).raise_for_status()"
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
