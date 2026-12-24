@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "../../../lib/supabase/server";
 import { isSupabaseConfigured } from "../../../lib/supabase/config";
 import { signedReadUrl } from "../../../lib/storage/server";
-import { inferEndpoint } from "../../../lib/analysis";
+import { analysisHeaders, inferEndpoint } from "../../../lib/analysis";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
   try {
     const res = await fetch(endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: await analysisHeaders(supabase),
       body: JSON.stringify({ videoUrl }),
       // never cache an inference run
       cache: "no-store",

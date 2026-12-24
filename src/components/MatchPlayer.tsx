@@ -9,6 +9,7 @@ import { isPlausibleBall } from "../lib/court";
 import { spendCredit } from "../lib/plan";
 import { uploadVideo } from "../lib/upload";
 import {
+  analysisHeaders,
   inferEndpointPublic,
   shotEndpointPublic,
   trackEndpointPublic,
@@ -230,7 +231,7 @@ export default function MatchPlayer({
     try {
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({ videoUrl, segments }),
       });
       if (!res.ok) {
@@ -279,7 +280,7 @@ export default function MatchPlayer({
 
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({ videoUrl, segments }),
       });
       if (!res.ok) {
@@ -550,7 +551,7 @@ export default function MatchPlayer({
 
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({
           videoUrl,
           corners: corners.length === 4 ? corners : undefined,
@@ -585,7 +586,7 @@ export default function MatchPlayer({
 
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({ videoUrl }),
       });
       const data = await res.json().catch(() => ({}));
@@ -615,7 +616,7 @@ export default function MatchPlayer({
 
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({
           videoUrl,
           corners: corners.length === 4 ? corners : undefined,
@@ -652,7 +653,7 @@ export default function MatchPlayer({
       const videoUrl = await clientReadUrl(supabase, match.video_path, 900);
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({ videoUrl, corners }),
       });
       const data = await res.json().catch(() => ({}));
@@ -682,7 +683,7 @@ export default function MatchPlayer({
       // Start the background job — this returns immediately with a jobId.
       const startRes = await fetch(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: await analysisHeaders(supabase),
         body: JSON.stringify({ videoUrl, corners, playerNames }),
       });
       const startData = await startRes.json().catch(() => ({}));
