@@ -58,7 +58,9 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
         {next ? (call ? `${t >= next.t ? "Serving now" : "Next serve"}: ${call} · ${next.server}` : "") : last
             ? sc.finished
               ? `Game over · Team ${score.A > score.B ? "A" : "B"} wins ${score.A}-${score.B}`
-              : `End of video · ${score.A}-${score.B} (the game wasn't finished in this video)`
+              : sc.finished === false
+                ? `End of video · ${score.A}-${score.B} (the game wasn't finished in this video)`
+                : `End of video · ${score.A}-${score.B}`
             : ""}
         {last && !last.sure ? " · last point uncertain" : ""}
       </div>
