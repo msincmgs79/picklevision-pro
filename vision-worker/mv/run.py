@@ -19,7 +19,7 @@ from .events import ball_activity, classify_shots, clean_ball, detect_events, he
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
-from .video import download, probe, to_sdr
+from .video import download, probe, to_sdr, to_square_pixels
 
 log = logging.getLogger("mv.run")
 
@@ -55,6 +55,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     path = download(video, pr)
     from .render import encoder
     path, was_hdr = to_sdr(path, encoder())
+    path = to_square_pixels(path, encoder())
     info = probe(path)
     if not info["frames"]:
         raise RuntimeError("Could not read the video.")

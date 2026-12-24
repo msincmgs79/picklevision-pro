@@ -153,6 +153,56 @@ def to_sdr(path: str, encoder_args: list[str], progress=None) -> tuple[str, bool
     return out, True
 
 
+def pixel_aspect(path: str) -> float:
+    """Width/height of one stored pixel (1.0 = square). Some exports, HandBrake's for one,
+    store a squashed picture and tell the player to stretch it back."""
+    if not shutil.which("ffprobe"):
+        return 1.0
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=sample_aspect_ratio", "-of", "json", path],
+            capture_output=True, text=True, timeout=30,
+        ).stdout
+        n, d = (json.loads(out or "{}").get("streams") or [{}])[0].get("sample_aspect_ratio", "1:1").split(":")
+        return int(n) / int(d) if int(n) > 0 and int(d) > 0 else 1.0
+    except Exception:
+        return 1.0
+
+
+def to_square_pixels(path: str, encoder_args: list[str]) -> str:
+    """The app's court corners are in the picture as browsers show it, but OpenCV reads the
+    stored, squashed one, so the court would land in the wrong place. Stretch such a video
+    once, the way browsers do, and cache it."""
+    if abs(pixel_aspect(path) - 1.0) < 0.005:
+        return path
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("This video has a stretched picture and could not be converted.")
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    st = os.stat(path)
+    key = hashlib.sha1(f"{os.path.abspath(path)}:{st.st_size}:{int(st.st_mtime)}".encode()).hexdigest()[:20]
+    out = os.path.join(CACHE_DIR, key + ".sq.mp4")
+    if os.path.exists(out) and os.path.getsize(out) > 0:
+        os.utime(out, None)
+        return out
+    vf = ("scale=w='if(gt(sar,1),2*round(iw*sar/2),iw)':h='if(lt(sar,1),2*round(ih/sar/2),ih)',"
+          "setsar=1,format=yuv420p")
+    tmp = out + ".part.mp4"
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-map", "0:a?", "-vf", vf,
+           *encoder_args, "-c:a", "copy", "-movflags", "+faststart", tmp]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(tmp):
+        print(f"[vision] could not un-squash the video: {r.stderr[-400:]}", flush=True)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        # Carrying on would draw the court in the wrong place.
+        raise RuntimeError("This video has a stretched picture and could not be converted.")
+    os.replace(tmp, out)
+    return out
+
+
 class FrameReader:
     """Sequential reader that yields (frame_index, time_s, frame) at a target fps."""
 
