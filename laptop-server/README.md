@@ -9,6 +9,7 @@ live app keeps using Railway until the cut-over step in `docs/local-gpu-plan.md`
 |---|---|
 | `Dockerfile.gpu` | The Railway Dockerfile with the CUDA build of PyTorch, and Ultralytics replaced at build time (`patches/replace_ultralytics.py`) |
 | `detectors.py` | Ball and player finding: our TrackNetV3-style tracker (MIT) and RF-DETR (Apache-2.0) |
+| `display_video.py` | Reads each video as the picture users see (some exports are stored squashed), so tapped court corners fit |
 | `plan_check.py` | Only analyses videos attached to a match of the signed-in user (off until `REQUIRE_PLAN=1`, see `.env.example`) |
 | `docker-compose.yml` | Runs it with the GPU, `restart: always`, on `127.0.0.1:8000` only |
 | `.env.example` | Settings (only the Gemini key is secret; copy to `.env`; never commit it) |

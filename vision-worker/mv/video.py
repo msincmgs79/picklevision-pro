@@ -153,6 +153,63 @@ def to_sdr(path: str, encoder_args: list[str], progress=None) -> tuple[str, bool
     return out, True
 
 
+def geometry(path: str) -> dict:
+    """The shape of the stored picture and of the one a browser shows (which is what users
+    tap the court corners on): {stored, pixelAspect, rotation, shown}. Every phone and
+    export app is different, so this is read from each video, never assumed."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height,sample_aspect_ratio:stream_side_data=rotation:stream_tags=rotate",
+         "-of", "json", path], capture_output=True, text=True, timeout=30).stdout
+    streams = json.loads(out or "{}").get("streams")
+    if not streams:
+        raise RuntimeError("Could not read the video.")
+    st = streams[0]
+    w, h = int(st["width"]), int(st["height"])
+    try:
+        n, d = (int(v) for v in st.get("sample_aspect_ratio", "1:1").split(":"))
+        sar = n / d if n > 0 and d > 0 else 1.0
+    except ValueError:
+        sar = 1.0
+    rot = [x["rotation"] for x in st.get("side_data_list") or [] if "rotation" in x]
+    rot = int(round(float(rot[0] if rot else st.get("tags", {}).get("rotate", 0)))) % 360
+    sw, sh = (w * sar, h) if sar > 1 else (w, h / sar)
+    if rot in (90, 270):
+        sw, sh = sh, sw
+    return {"stored": [w, h], "pixelAspect": round(sar, 4), "rotation": rot, "shown": [round(sw), round(sh)]}
+
+
+def to_square_pixels(path: str, encoder_args: list[str]) -> str:
+    """The app's court corners are in the picture as browsers show it, but OpenCV reads the
+    stored, squashed one, so the court would land in the wrong place. Stretch such a video
+    once, the way browsers do, and cache it."""
+    if not shutil.which("ffprobe") or abs(geometry(path)["pixelAspect"] - 1.0) < 0.005:
+        return path
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    st = os.stat(path)
+    key = hashlib.sha1(f"{os.path.abspath(path)}:{st.st_size}:{int(st.st_mtime)}".encode()).hexdigest()[:20]
+    out = os.path.join(CACHE_DIR, key + ".sq.mp4")
+    if os.path.exists(out) and os.path.getsize(out) > 0:
+        os.utime(out, None)
+        return out
+    vf = ("scale=w='if(gt(sar,1),2*round(iw*sar/2),iw)':h='if(lt(sar,1),2*round(ih/sar/2),ih)',"
+          "setsar=1,format=yuv420p")
+    tmp = out + ".part.mp4"
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", path, "-map", "0:v:0", "-map", "0:a?", "-vf", vf,
+           *encoder_args, "-c:a", "copy", "-movflags", "+faststart", tmp]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.exists(tmp):
+        print(f"[vision] could not un-squash the video: {r.stderr[-400:]}", flush=True)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        # Carrying on would draw the court in the wrong place.
+        raise RuntimeError("This video has a stretched picture and could not be converted.")
+    os.replace(tmp, out)
+    return out
+
+
 class FrameReader:
     """Sequential reader that yields (frame_index, time_s, frame) at a target fps."""
 
