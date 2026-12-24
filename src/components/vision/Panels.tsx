@@ -16,7 +16,7 @@ import {
 
 const MAX_GAUGE = 20; // km/h at full arc
 
-export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null }) {
+export function RallyCard({ tl, t, inPlay, rally, next, unsure }: { tl: VisionTimeline; t: number; inPlay: boolean; rally: VisionRally | null; next: VisionRally | null; unsure: boolean }) {
   const shotsSoFar = inPlay && rally ? tl.hits.filter((h) => h.rally === rally.n && h.t <= t) : [];
   const teamOf = (pid: string) => tl.players.find((p) => p.id === pid)?.team || "A";
   const last = shotsSoFar[shotsSoFar.length - 1];
@@ -29,6 +29,18 @@ export function RallyCard({ tl, t, inPlay, rally, next }: { tl: VisionTimeline; 
           <div className="mv-sub">
             Not enough ball data in this video for rallies and shots. Player speed, distance and heatmaps still work.
           </div>
+        </div>
+      </div>
+    );
+  }
+  if (!inPlay && unsure) {
+    return (
+      <div className="mv-card mv-rally">
+        <div className="num">{String(rally?.n ?? 0).padStart(2, "0")}</div>
+        <div style={{ minWidth: 0 }}>
+          <div className="mv-sub" style={{ textTransform: "uppercase", letterSpacing: ".14em", fontSize: 10, fontWeight: 700 }}>Rally · beta</div>
+          <div className="state">Not tracked</div>
+          <div className="mv-sub">The AI couldn&apos;t follow the ball here, so it can&apos;t tell if a rally is on.</div>
         </div>
       </div>
     );

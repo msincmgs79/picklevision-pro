@@ -291,7 +291,7 @@ export default function MatchVision({
 
   // ---------- playback ----------
   const idx = idxAt(tl, t);
-  const { inPlay, rally, next } = rallyAt(tl, t);
+  const { inPlay, rally, next, unsure } = rallyAt(tl, t);
   const src = view === "ai" && overlayUrl ? overlayUrl : videoUrl;
   const dur = tl.video.duration || 1;
   const prevRally = [...tl.rallies].reverse().find((r) => r.start < t - 1.5);
@@ -338,7 +338,7 @@ export default function MatchVision({
             />
             <div className="mv-banner">
               <span className={`mv-dot ${inPlay ? "live" : ""}`} />
-              {tl.rallies.length ? (inPlay && rally ? `RALLY ${rally.n} · IN PLAY · ${fmtClock(t - rally.start)}` : "BETWEEN POINTS") : `MATCH VISION · ${fmtClock(t)}`}
+              {tl.rallies.length && !(unsure && !inPlay) ? (inPlay && rally ? `RALLY ${rally.n} · IN PLAY · ${fmtClock(t - rally.start)}` : "BETWEEN POINTS") : `MATCH VISION · ${fmtClock(t)}`}
             </div>
             <div className="mv-bar">
               <button className="mv-chip" disabled={!prevRally} onClick={() => prevRally && seek(prevRally.start)}>‹ Rally</button>
@@ -367,7 +367,7 @@ export default function MatchVision({
         </div>
         <div className="mv-side">
           <ScoreCard tl={tl} t={t} />
-          <RallyCard tl={tl} t={t} inPlay={inPlay} rally={rally} next={next} />
+          <RallyCard tl={tl} t={t} inPlay={inPlay} rally={rally} next={next} unsure={unsure} />
           <PlayerCards tl={tl} d={d} idx={idx} t={t} names={names} />
           <CourtHeatmap tl={tl} idx={idx} />
         </div>
