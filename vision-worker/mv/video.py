@@ -153,31 +153,38 @@ def to_sdr(path: str, encoder_args: list[str], progress=None) -> tuple[str, bool
     return out, True
 
 
-def pixel_aspect(path: str) -> float:
-    """Width/height of one stored pixel (1.0 = square). Some exports, HandBrake's for one,
-    store a squashed picture and tell the player to stretch it back."""
-    if not shutil.which("ffprobe"):
-        return 1.0
+def geometry(path: str) -> dict:
+    """The shape of the stored picture and of the one a browser shows (which is what users
+    tap the court corners on): {stored, pixelAspect, rotation, shown}. Every phone and
+    export app is different, so this is read from each video, never assumed."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=width,height,sample_aspect_ratio:stream_side_data=rotation:stream_tags=rotate",
+         "-of", "json", path], capture_output=True, text=True, timeout=30).stdout
+    streams = json.loads(out or "{}").get("streams")
+    if not streams:
+        raise RuntimeError("Could not read the video.")
+    st = streams[0]
+    w, h = int(st["width"]), int(st["height"])
     try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-             "stream=sample_aspect_ratio", "-of", "json", path],
-            capture_output=True, text=True, timeout=30,
-        ).stdout
-        n, d = (json.loads(out or "{}").get("streams") or [{}])[0].get("sample_aspect_ratio", "1:1").split(":")
-        return int(n) / int(d) if int(n) > 0 and int(d) > 0 else 1.0
-    except Exception:
-        return 1.0
+        n, d = (int(v) for v in st.get("sample_aspect_ratio", "1:1").split(":"))
+        sar = n / d if n > 0 and d > 0 else 1.0
+    except ValueError:
+        sar = 1.0
+    rot = [x["rotation"] for x in st.get("side_data_list") or [] if "rotation" in x]
+    rot = int(round(float(rot[0] if rot else st.get("tags", {}).get("rotate", 0)))) % 360
+    sw, sh = (w * sar, h) if sar > 1 else (w, h / sar)
+    if rot in (90, 270):
+        sw, sh = sh, sw
+    return {"stored": [w, h], "pixelAspect": round(sar, 4), "rotation": rot, "shown": [round(sw), round(sh)]}
 
 
 def to_square_pixels(path: str, encoder_args: list[str]) -> str:
     """The app's court corners are in the picture as browsers show it, but OpenCV reads the
     stored, squashed one, so the court would land in the wrong place. Stretch such a video
     once, the way browsers do, and cache it."""
-    if abs(pixel_aspect(path) - 1.0) < 0.005:
+    if not shutil.which("ffprobe") or abs(geometry(path)["pixelAspect"] - 1.0) < 0.005:
         return path
-    if not shutil.which("ffmpeg"):
-        raise RuntimeError("This video has a stretched picture and could not be converted.")
     os.makedirs(CACHE_DIR, exist_ok=True)
     st = os.stat(path)
     key = hashlib.sha1(f"{os.path.abspath(path)}:{st.st_size}:{int(st.st_mtime)}".encode()).hexdigest()[:20]

@@ -19,7 +19,7 @@ from .events import ball_activity, classify_shots, clean_ball, detect_events, he
 from .identity import resolve
 from .render import render
 from .stats import build_timeline, movement, player_tracks, thumb
-from .video import download, probe, to_sdr, to_square_pixels
+from .video import download, geometry, probe, to_sdr, to_square_pixels
 
 log = logging.getLogger("mv.run")
 
@@ -54,6 +54,8 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     pr.start("download")
     path = download(video, pr)
     from .render import encoder
+    shape = geometry(path)
+    log.info("video shape: %s", shape)
     path, was_hdr = to_sdr(path, encoder())
     path = to_square_pixels(path, encoder())
     info = probe(path)
@@ -130,6 +132,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "procFps": round(p1.proc_fps, 3),
         "audioOnsets": int(len(audio_times)) if audio_times is not None else None,
         "avOffset": events[0].get("avOffset") if events else None,
+        "shape": shape,  # stored picture, pixel aspect and rotation -> the picture users see
         "hdr": was_hdr,  # HDR source tone-mapped to SDR before analysis
         # share of frames with a tracked ball; the app hides rally/shot panels when it's too low
         "ballCoverage": round(float((~np.isnan(ball).any(1)).mean()), 3) if len(ball) else 0.0,
