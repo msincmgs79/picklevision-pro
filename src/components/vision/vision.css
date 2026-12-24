@@ -91,3 +91,12 @@
 .mv-score-main .team b { margin-left: auto; font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
 .mv-score-main .team b.unsure { opacity: .6; }
 .mv-score-main .team.srv span::after { content: " ●"; color: #c6fb50; font-size: 10px; vertical-align: middle; }
+
+/* score card: what the last point did */
+.mv-point { margin-top: 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #212A3D); font-weight: 700; font-size: 13px; transition: background .4s, border-color .4s; }
+.mv-point .mv-sub { font-weight: 600; margin-right: 6px; }
+.mv-point.fresh { background: rgba(198, 251, 80, 0.08); border-color: rgba(198, 251, 80, 0.45); }
+.mv-point.fresh.scored { background: rgba(198, 251, 80, 0.16); }
+.mv-score-main .team b.bump { animation: mv-bump .6s ease-out; color: #C6FB50; }
+@keyframes mv-bump { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .mv-score-main .team b.bump { animation: none; } }
