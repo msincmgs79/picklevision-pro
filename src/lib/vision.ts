@@ -87,6 +87,7 @@ export interface VisionAutoScore {
   cameraAngle: number | null;
   final: { A: number; B: number } | null;
   points: VisionScorePoint[];
+  finished?: boolean; // true when the shown score ends a game (worker 0.6.3+)
 }
 
 export function autoScoreAt(sc: VisionAutoScore, t: number): { last: VisionScorePoint | null; next: VisionScorePoint | null } {

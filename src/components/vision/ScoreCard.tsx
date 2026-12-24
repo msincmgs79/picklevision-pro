@@ -55,7 +55,11 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
         </div>
       ) : null}
       <div className="mv-sub" style={{ marginTop: 4 }}>
-        {next ? (call ? `${t >= next.t ? "Serving now" : "Next serve"}: ${call} · ${next.server}` : "") : last ? `End of video · ${score.A}-${score.B}` : ""}
+        {next ? (call ? `${t >= next.t ? "Serving now" : "Next serve"}: ${call} · ${next.server}` : "") : last
+            ? sc.finished
+              ? `Game over · Team ${score.A > score.B ? "A" : "B"} wins ${score.A}-${score.B}`
+              : `End of video · ${score.A}-${score.B} (the game wasn't finished in this video)`
+            : ""}
         {last && !last.sure ? " · last point uncertain" : ""}
       </div>
       <div className="mv-note" style={{ marginTop: 6 }}>Counted from the start of this video. If it starts mid-game, it shows the points in the video, not the full game score.</div>
