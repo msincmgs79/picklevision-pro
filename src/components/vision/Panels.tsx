@@ -285,58 +285,54 @@ export function MatchFlow({ tl, t, onSeek }: { tl: VisionTimeline; t: number; on
   );
 }
 
+// Shot types reliable enough to count by name (see NAMED_SHOT_TYPES); every other
+// shot in a point is counted as a rally shot.
+const SHOT_GROUPS = ["Serve", "Return", "Rally"] as const;
+const SHOT_GROUP_LABEL: Record<(typeof SHOT_GROUPS)[number], string> = { Serve: "Serves", Return: "Returns", Rally: "Rally shots" };
+
 export function ShotDNA({ tl, d, t }: { tl: VisionTimeline; d: Derived; t: number }) {
-  const types = tl.shotTypes;
-  const counts = { A: types.map(() => 0), B: types.map(() => 0) };
+  const counts = { A: [0, 0, 0], B: [0, 0, 0] };
   for (const p of tl.players) {
     for (const h of d.hitTypes[p.id] || []) {
       if (h.t > t) break;
-      const i = types.indexOf(h.type);
+      const label = shotLabel(h.type);
+      const i = label === "Shot" ? 2 : SHOT_GROUPS.indexOf(label as "Serve" | "Return");
       if (i >= 0) counts[p.team][i]++;
     }
   }
   const max = Math.max(1, ...counts.A, ...counts.B);
-  const R = 62;
-  const cx = 100;
-  const cy = 92;
-  const pt = (i: number, f: number) => {
-    const a = -Math.PI / 2 + (i / types.length) * Math.PI * 2;
-    return [cx + Math.cos(a) * R * f, cy + Math.sin(a) * R * f];
-  };
-  const poly = (arr: number[]) => arr.map((v, i) => pt(i, 0.08 + 0.92 * (v / max)).map((n) => n.toFixed(1)).join(",")).join(" ");
   const tot = (k: "A" | "B") => counts[k].reduce((a, b) => a + b, 0);
+  const whole = tl.hits.filter((h) => h.rally != null).length;
   if (!ballDataOk(tl)) {
     return (
       <div className="mv-card mv-dna">
-        <h3>Shot DNA</h3>
-        <div className="mv-sub">Not enough ball data in this video to read shot types.</div>
+        <h3>Shots</h3>
+        <div className="mv-sub">Not enough ball data in this video to count shots.</div>
       </div>
     );
   }
   return (
     <div className="mv-card mv-dna">
-      <h3>Shot DNA <span className="mv-chip" title="Shot types are early AI estimates">Beta</span></h3>
-      <svg viewBox="0 0 200 184" width="100%" style={{ maxHeight: 200, display: "block" }}>
-        {[0.33, 0.66, 1].map((f) => (
-          <polygon key={f} points={types.map((_, i) => pt(i, f).join(",")).join(" ")} fill="none" stroke="#25304b" />
+      <h3>Shots <span className="mv-chip" title="Shots are counted by AI from the video and are estimates">Beta</span></h3>
+      <div className="mv-bars">
+        {SHOT_GROUPS.map((g, i) => (
+          <div key={g} className="mv-bar-row">
+            <div className="lab">{SHOT_GROUP_LABEL[g]}</div>
+            {(["A", "B"] as const).map((k) => (
+              <div key={k} className="track">
+                <i style={{ width: `${(counts[k][i] / max) * 100}%`, background: TEAM_COLOR[k] }} />
+                <b>{counts[k][i]}</b>
+              </div>
+            ))}
+          </div>
         ))}
-        {types.map((ty, i) => {
-          const [x, y] = pt(i, 1.22);
-          return (
-            <text key={ty} x={x} y={y} fontSize="8.5" fill="#94a1bd" textAnchor="middle" dominantBaseline="middle" fontWeight={700}>
-              {ty.toUpperCase()}
-            </text>
-          );
-        })}
-        <polygon points={poly(counts.B)} fill="rgba(129,140,248,.3)" stroke={TEAM_COLOR.B} strokeWidth={1.5} />
-        <polygon points={poly(counts.A)} fill="rgba(163,230,53,.3)" stroke={TEAM_COLOR.A} strokeWidth={1.5} />
-      </svg>
-      <div className="mv-legend" style={{ justifyContent: "center" }}>
+      </div>
+      <div className="mv-legend" style={{ justifyContent: "center", marginTop: 8 }}>
         <span style={{ ["--c" as any]: TEAM_COLOR.A }}>Team A · {tot("A")}</span>
         <span style={{ ["--c" as any]: TEAM_COLOR.B }}>Team B · {tot("B")}</span>
       </div>
       <div className="mv-note" style={{ textAlign: "center" }}>
-        Shots up to {fmtClock(t)} · {tl.hits.filter((h) => h.type).length} in the whole match
+        Shots in points up to {fmtClock(t)} · {whole} in the whole match. Other shot types aren&apos;t counted until they can be told apart reliably.
       </div>
     </div>
   );
