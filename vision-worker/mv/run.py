@@ -19,6 +19,7 @@ from .events import ball_activity, classify_shots, clean_ball, detect_events, he
 from .identity import resolve
 from .render import render
 from .play import find_play
+from .scoring import enabled as scoring_on, estimate_score
 from .stats import build_timeline, movement, player_tracks, thumb
 from .video import download, geometry, probe, to_sdr, to_square_pixels
 
@@ -46,6 +47,26 @@ class Progress:
     def __call__(self, frac):
         if self.cb:
             self.cb(self.stage, round(self.base + self.weight * max(0.0, min(1.0, frac)), 4))
+
+
+def _ball_rallies(hits, p1, team_of, activity, ball):
+    """The hits and rallies the score is worked out from: the ball-only rules it was tested with."""
+    hits = [dict(h) for h in hits]
+    rallies = rallies_from_hits(hits, p1.proc_fps, p1.n_frames, team_of, activity, ball=ball,
+                                tidy=p1.ball_name.startswith("tracknet"))
+    return [h for h in hits if "rally" in h], rallies
+
+
+def _score(path, info, p1, tracks, players, hits, events, held, ball, rallies, corners):
+    # An extra: whatever goes wrong here, the user still gets the video and the other stats.
+    try:
+        step = max(1, round(info["fps"] / p1.proc_fps))
+        return estimate_score(path, step, tracks, players, hits, events, held, ball, rallies,
+                              p1.proc_fps, p1.n_frames, corners)
+    except Exception:
+        log.exception("could not estimate the score")
+        return {"version": 1, "estimated": True, "shown": False, "reason": "error", "confidence": None,
+                "cameraAngle": None, "final": None, "points": []}
 
 
 def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=None, ball_det=None):
@@ -101,7 +122,7 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         audio_times, _ = onsets(path)
     events = (detect_events(ball, p1.proc_fps, info["width"], players_near, court, audio_times)
               if p1.ball_name != "none" else [])
-    in_play = ball
+    all_events, in_play, held = events, ball, None
     if p1.ball_name.startswith("tracknet"):
         # This tracker also follows a ball that is carried or passed between points: not in play.
         # (With the older detector the same rule loses real shots.)
@@ -116,6 +137,9 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     play, unknown = None, []
     if p1.ball_name.startswith("tracknet"):
         play, unknown = find_play(tracks, ball, activity, hits, court, p1.proc_fps, p1.n_frames)
+    score_from = None
+    if scoring_on():  # before the rally step below, which marks and drops hits
+        score_from = _ball_rallies(hits, p1, team_of, activity, ball)
     if play:
         rallies = rallies_from_play(play, hits, p1.proc_fps, team_of, ball)
     else:  # not four players: the ball alone
@@ -149,6 +173,9 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
     # moments that are neither clearly play nor clearly rest: the app must not say "between points"
     timeline["unknown"] = [{"start": round(a, 2), "end": round(b, 2)} for a, b in unknown]
+    if scoring_on():
+        timeline["score"] = _score(path, info, p1, tracks, players, score_from[0], all_events, held, ball,
+                                   score_from[1], corners)
     pr(1.0)
 
     pr.start("render")
