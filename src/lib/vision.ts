@@ -41,6 +41,7 @@ export interface VisionTimeline {
   seriesHz: number;
   series: Record<string, VisionSeries>;
   intensity: Partial<Record<"A" | "B", number[]>>;
+  score?: VisionAutoScore; // only when the worker could estimate the score
   meta: { worker: string; segModel: string; ballModel: string; seconds?: number; generatedAt?: string; ballCoverage?: number };
 }
 
@@ -53,6 +54,42 @@ export const SHOT_FLASH_S = 2.5; // how long the card shows a shot after it's hi
 
 export function shotLabel(type: string | null | undefined): string {
   return type && NAMED_SHOT_TYPES.has(type) ? type : "Shot";
+}
+
+// Automatic score estimated by the worker from the video (who served next, how
+// points ended). Missing on older timelines. When `shown` is false, `final` is
+// null and `points` is empty, so nothing can be shown by mistake.
+export interface VisionScorePoint {
+  n: number;
+  t: number; // serve time (s)
+  end: number; // when the point ended (s): the running score changes here
+  seen: boolean; // false = the rules say it was played, but the video didn't show it
+  server: string; // A1 | A2 | B1 | B2
+  serverNumber: 1 | 2;
+  winner: "A" | "B";
+  scored: boolean;
+  score: { A: number; B: number }; // running score after this point
+  confidence: number;
+  sure: boolean;
+}
+export interface VisionAutoScore {
+  version: number;
+  estimated: boolean;
+  shown: boolean;
+  reason: "ok" | "camera_angle" | "low_confidence" | "too_few_points" | "not_doubles" | "no_ball" | "several_games" | "error" | string;
+  confidence: number | null;
+  cameraAngle: number | null;
+  final: { A: number; B: number } | null;
+  points: VisionScorePoint[];
+}
+
+export function autoScoreAt(sc: VisionAutoScore, t: number): { last: VisionScorePoint | null; next: VisionScorePoint | null } {
+  let last: VisionScorePoint | null = null;
+  for (const p of sc.points) {
+    if (p.end <= t) last = p;
+    else return { last, next: p };
+  }
+  return { last, next: null };
 }
 
 export interface VisionJob {

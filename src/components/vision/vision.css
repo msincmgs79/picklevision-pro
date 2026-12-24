@@ -68,6 +68,7 @@
   .mv-grid { display: flex; flex-direction: column; align-items: stretch; }
   .mv-main, .mv-side, .mv-row3 { display: contents; }
   .mv-video { order: 1; }
+  .mv-score { order: 2; }
   .mv-rally { order: 2; }
   .mv-players-card { order: 3; }
   .mv-flow { order: 4; }
@@ -84,3 +85,9 @@
   .mv-rally .num { font-size: 36px; }
   .mv-banner { font-size: 10px; top: 8px; }
 }
+
+.mv-score-main .team { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-weight: 800; }
+.mv-score-main .team i { width: 10px; height: 10px; border-radius: 50%; }
+.mv-score-main .team b { margin-left: auto; font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+.mv-score-main .team b.unsure { opacity: .6; }
+.mv-score-main .team.srv span::after { content: " ●"; color: #c6fb50; font-size: 10px; vertical-align: middle; }
