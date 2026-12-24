@@ -18,6 +18,7 @@ import {
   type VisionTimeline,
 } from "../../lib/vision";
 import { CourtHeatmap, HeadToHead, MatchFlow, PlayerCards, RallyCard, ShotDNA } from "./Panels";
+import { ScoreCard } from "./ScoreCard";
 
 interface MatchLite {
   id: string;
@@ -364,6 +365,7 @@ export default function MatchVision({
           </div>
         </div>
         <div className="mv-side">
+          <ScoreCard tl={tl} t={t} />
           <RallyCard tl={tl} t={t} inPlay={inPlay} rally={rally} next={next} />
           <PlayerCards tl={tl} d={d} idx={idx} t={t} names={names} />
           <CourtHeatmap tl={tl} idx={idx} />
