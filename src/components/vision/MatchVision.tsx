@@ -312,6 +312,7 @@ export default function MatchVision({
             <button className={view === "ai" ? "on" : ""} onClick={() => switchView("ai")}>AI view</button>
             <button className={view === "original" ? "on" : ""} onClick={() => switchView("original")}>Original</button>
           </div>
+          <button className="btn btn-sm" onClick={() => { setTl(null); start(); }} title="Build Match Vision again for this match">↻ Rebuild</button>
           <Link href={`/matches/${match.id}`} className="btn btn-sm">← Match</Link>
         </div>
       </div>
@@ -374,8 +375,6 @@ export default function MatchVision({
       <div className="mv-note" style={{ marginTop: 10 }}>
         Stats are estimated from single-camera video. Shot types are AI guesses and improve as we train on more matches.
         {err ? <span style={{ color: "var(--poor)" }}> {err}</span> : null}
-        {" "}
-        <button className="mv-chip" style={{ marginLeft: 6 }} onClick={() => { setTl(null); start(); }}>Rebuild</button>
       </div>
     </div>
   );
