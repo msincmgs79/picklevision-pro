@@ -52,7 +52,7 @@ export function RallyCard({ tl, t, inPlay, rally, next, unsure }: { tl: VisionTi
         <div className="mv-sub" style={{ textTransform: "uppercase", letterSpacing: ".14em", fontSize: 10, fontWeight: 700 }}>Rally · beta</div>
         <div className="state">{inPlay ? "In play" : rally ? "Between points" : "Warm-up"}</div>
         <div className="mv-sub">
-          {inPlay && rally ? `${fmtClock(t - rally.start)} · ${shotsSoFar.length} shot${shotsSoFar.length === 1 ? "" : "s"}` : next ? `Next rally in ${Math.max(0, next.start - t).toFixed(0)} s` : rally ? `${rally.shots} shots last rally` : ""}
+          {inPlay && rally ? `${fmtClock(t - rally.start)}${rally.source === "players" ? "" : ` · ${shotsSoFar.length} shot${shotsSoFar.length === 1 ? "" : "s"}`}` : next ? `Next rally in ${Math.max(0, next.start - t).toFixed(0)} s` : rally && rally.source !== "players" ? `${rally.shots} shots last rally` : ""}
         </div>
         {inPlay && current && (
           <div className="mv-now" key={current.t} aria-live="polite">

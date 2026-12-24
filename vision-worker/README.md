@@ -26,7 +26,7 @@ Tailscale Funnel path (`https://<host>/vision`) or on its own hostname later.
 | People + outlines | RF-DETR-Seg (small by default, `SEG_MODEL_SIZE`) | Apache-2.0 |
 | Tracking | ByteTrack (`trackers`) | Apache-2.0 |
 | Ball | PickleVision tracker v1: TrackNetV3 layout and starting weights, trained on our footage; weights are not in git, `BALL_MODEL` points at them | MIT (`mv/LICENSE-TrackNetV3`), our training |
-| Hits, rallies, shot types | Rules in `mv/events.py` | ours |
+| Hits, rallies, shot types | Rules in `mv/events.py`; when a rally is on: a small model over players and ball in `mv/play.py` | ours |
 
 Shot types are rule-based estimates until we train a classifier on labelled clips.
 

@@ -15,6 +15,9 @@ export interface VisionRally {
   start: number;
   end: number;
   shots: number;
+  // "players" = found from how the players moved; the ball was lost, so the shot
+  // count is incomplete. Older timelines don't have it.
+  source?: "ball" | "players";
 }
 export interface VisionHit {
   t: number;
