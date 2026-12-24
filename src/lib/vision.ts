@@ -42,6 +42,9 @@ export interface VisionTimeline {
   series: Record<string, VisionSeries>;
   intensity: Partial<Record<"A" | "B", number[]>>;
   score?: VisionAutoScore; // only when the worker could estimate the score
+  // Stretches where the worker couldn't tell rally from break (ball lost while
+  // players were active). Older timelines don't have it.
+  unknown?: { start: number; end: number }[];
   meta: { worker: string; segModel: string; ballModel: string; seconds?: number; generatedAt?: string; ballCoverage?: number };
 }
 
@@ -140,14 +143,33 @@ export function idxAt(tl: VisionTimeline, t: number): number {
   return Math.max(0, Math.min(n - 1, Math.floor(t * tl.seriesHz)));
 }
 
-export function rallyAt(tl: VisionTimeline, t: number): { inPlay: boolean; rally: VisionRally | null; next: VisionRally | null } {
+// Breaks between points are usually 10-25 s. A longer gap with no rally means the
+// AI most likely missed play there, so we don't claim "between points".
+export const MAX_BREAK_S = 35;
+
+export interface RallyState {
+  inPlay: boolean;
+  rally: VisionRally | null; // current, or the last one before t
+  next: VisionRally | null;
+  unsure: boolean; // not in a detected rally, and we can't say it's a break
+}
+
+export function rallyAt(tl: VisionTimeline, t: number): RallyState {
   let last: VisionRally | null = null;
+  let next: VisionRally | null = null;
   for (const r of tl.rallies) {
-    if (t >= r.start && t <= r.end) return { inPlay: true, rally: r, next: null };
+    if (t >= r.start && t <= r.end) return { inPlay: true, rally: r, next: null, unsure: false };
     if (r.end < t) last = r;
-    else return { inPlay: false, rally: last, next: r };
+    else {
+      next = r;
+      break;
+    }
   }
-  return { inPlay: false, rally: last, next: null };
+  const from = last ? last.end : 0;
+  const to = next ? next.start : tl.video.duration || t;
+  const flagged = (tl.unknown || []).some((u) => t >= u.start && t <= u.end);
+  const unsure = flagged || to - from > MAX_BREAK_S;
+  return { inPlay: false, rally: last, next, unsure };
 }
 
 export interface Derived {
