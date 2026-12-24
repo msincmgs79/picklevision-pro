@@ -15,6 +15,7 @@ import logging
 import os
 import threading
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -223,6 +224,9 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
         raise ValueError("Cannot open video file")
+    pool = ThreadPoolExecutor(1)   # one thread, so answers stay in order
+    jobs: list = []
+    taken = 0                      # samples handed to the model so far
     try:
         w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -239,6 +243,7 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None
         out: list = []
         nxt = idx = 0
 
+        @torch.no_grad()   # set per thread, so the model thread needs its own
         def look(groups):
             """Heat maps for groups of SEQ frames."""
             x = torch.stack([torch.cat([court, *g]) for g in groups]).float().div_(255)
@@ -248,32 +253,40 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None
             z = torch.sigmoid(z.float())
             return z if near is None else z * near
 
-        def run():
-            if not batch:
-                return
+        def work(batch):
             fx, fy = w / size[0], h / size[1]
-            first = look([fs[:SEQ] for _, _, fs in batch])
-            found = [_best(first[n][pos]) for n, (_, pos, _) in enumerate(batch)]
+            first = look([fs[:SEQ] for *_, fs in batch])
+            found = [_best(first[n][pos]) for n, (_, _, pos, _) in enumerate(batch)]
             again = [n for n, b in enumerate(found) if not b or b[2] < SURE]
             if again:
-                second = look([batch[n][2][SHIFT:] for n in again])
+                second = look([batch[n][3][SHIFT:] for n in again])
                 for n, b in zip(again, second):
                     a = first[n]
-                    found[n] = _at(torch.cat([a[:SHIFT], (a[SHIFT:] + b[:-SHIFT]) / 2, b[-SHIFT:]]), batch[n][1])
-            for (k, _, _), b in zip(batch, found):
-                out.append((k, times.pop(k), b and ((b[0] + 0.5) * fx - 0.5, (b[1] + 0.5) * fy - 0.5, b[2])))
-            batch.clear()
+                    found[n] = _at(torch.cat([a[:SHIFT], (a[SHIFT:] + b[:-SHIFT]) / 2, b[-SHIFT:]]), batch[n][2])
+            for (k, t, _, _), b in zip(batch, found):
+                out.append((k, t, b and ((b[0] + 0.5) * fx - 0.5, (b[1] + 0.5) * fy - 0.5, b[2])))
+
+        def run():
+            """Hand the batch to the model thread, so reading the video carries on meanwhile."""
+            nonlocal batch
+            if batch:
+                jobs.append(pool.submit(work, batch))
+                batch = []
+            while len(jobs) > 4:      # don't read further ahead than this
+                jobs.pop(0).result()
 
         def ready(sample):
+            nonlocal taken
             k, need = sample
             got = [frames[j] for j in need if j in frames]
             got += [got[-1]] * (SPAN - len(got))   # the video ended: hold the last frame
-            batch.append((k, need.index(k), got))
+            taken += 1
+            batch.append((k, times.pop(k), need.index(k), got))
             if len(batch) >= BALL_BATCH:
                 run()
 
         ended = False
-        while len(out) + len(batch) < max_samples:
+        while taken < max_samples:
             # the window for sample k starts BEFORE frames earlier, or at the start of the video
             while not ended and nxt < max_samples * step and max(nxt % gap, nxt - BEFORE * gap) <= idx:
                 a = max(nxt % gap, nxt - BEFORE * gap)
@@ -311,11 +324,14 @@ def find_ball(path, step, max_samples, start_sec=0.0, end_sec=None, corners=None
             if ended and not any(k in times for k, _ in waiting):
                 break
         for s in waiting:
-            if s[0] in times and len(out) + len(batch) < max_samples:
+            if s[0] in times and taken < max_samples:
                 ready(s)
         run()
+        for j in jobs:
+            j.result()
         return out, w, h
     finally:
+        pool.shutdown(cancel_futures=True)
         cap.release()
 
 
