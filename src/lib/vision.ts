@@ -98,7 +98,7 @@ export function autoScoreAt(sc: VisionAutoScore, t: number, duration?: number): 
   let last: VisionScorePoint | null = null;
   const cap = duration && duration > LAST_POINT_LEAD_S ? duration - LAST_POINT_LEAD_S : Infinity;
   for (const p of sc.points) {
-    if (Math.min(p.end, cap) <= t) last = p;
+    if (Math.max(p.t, Math.min(p.end, cap)) <= t) last = p;
     else return { last, next: p };
   }
   return { last, next: null };
