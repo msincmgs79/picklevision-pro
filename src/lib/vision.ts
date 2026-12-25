@@ -90,10 +90,15 @@ export interface VisionAutoScore {
   finished?: boolean; // true when the shown score ends a game (worker 0.6.3+)
 }
 
-export function autoScoreAt(sc: VisionAutoScore, t: number): { last: VisionScorePoint | null; next: VisionScorePoint | null } {
+// A game's last point can be timed just after the video stops, so the player never
+// reaches it. Count any point ending in the final 1.5 s as done 1.5 s before the end.
+export const LAST_POINT_LEAD_S = 1.5;
+
+export function autoScoreAt(sc: VisionAutoScore, t: number, duration?: number): { last: VisionScorePoint | null; next: VisionScorePoint | null } {
   let last: VisionScorePoint | null = null;
+  const cap = duration && duration > LAST_POINT_LEAD_S ? duration - LAST_POINT_LEAD_S : Infinity;
   for (const p of sc.points) {
-    if (p.end <= t) last = p;
+    if (Math.max(p.t, Math.min(p.end, cap)) <= t) last = p;
     else return { last, next: p };
   }
   return { last, next: null };

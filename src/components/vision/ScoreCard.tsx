@@ -1,6 +1,6 @@
 "use client";
 
-import { TEAM_COLOR, autoScoreAt, type VisionTimeline } from "../../lib/vision";
+import { LAST_POINT_LEAD_S, TEAM_COLOR, autoScoreAt, type VisionTimeline } from "../../lib/vision";
 
 // Estimated game score worked out by the AI from the video. Shown only when the
 // worker was confident (camera behind the court, score likely within a point).
@@ -19,7 +19,7 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
       </div>
     );
   }
-  const { last, next } = autoScoreAt(sc, t);
+  const { last, next } = autoScoreAt(sc, t, tl.video.duration);
   const score = last?.score ?? { A: 0, B: 0 };
   const serving = (next ?? last)?.server;
   const servingTeam = serving?.[0] as "A" | "B" | undefined;
@@ -32,7 +32,7 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
         ? `No point · second server ${next.server}`
         : `No point · side out, Team ${next ? next.server[0] : last.winner} to serve`
     : null;
-  const fresh = !!last && t - last.end < POINT_FLASH_S;
+  const fresh = !!last && t - Math.max(last.t, Math.min(last.end, (tl.video.duration || Infinity) - LAST_POINT_LEAD_S)) < POINT_FLASH_S;
   const call =
     next && servingTeam ? `${score[servingTeam]}-${score[servingTeam === "A" ? "B" : "A"]}-${next.serverNumber}` : null;
   return (
