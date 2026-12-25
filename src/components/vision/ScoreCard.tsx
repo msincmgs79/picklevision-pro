@@ -19,7 +19,7 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
       </div>
     );
   }
-  const { last, next } = autoScoreAt(sc, t);
+  const { last, next } = autoScoreAt(sc, t, tl.video.duration);
   const score = last?.score ?? { A: 0, B: 0 };
   const serving = (next ?? last)?.server;
   const servingTeam = serving?.[0] as "A" | "B" | undefined;
@@ -32,7 +32,7 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
         ? `No point · second server ${next.server}`
         : `No point · side out, Team ${next ? next.server[0] : last.winner} to serve`
     : null;
-  const fresh = !!last && t - last.end < POINT_FLASH_S;
+  const fresh = !!last && t - Math.min(last.end, (tl.video.duration || Infinity) - 1.5) < POINT_FLASH_S;
   const call =
     next && servingTeam ? `${score[servingTeam]}-${score[servingTeam === "A" ? "B" : "A"]}-${next.serverNumber}` : null;
   return (
