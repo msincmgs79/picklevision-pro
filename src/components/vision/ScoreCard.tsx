@@ -4,6 +4,8 @@ import { TEAM_COLOR, autoScoreAt, type VisionTimeline } from "../../lib/vision";
 
 // Estimated game score worked out by the AI from the video. Shown only when the
 // worker was confident (camera behind the court, score likely within a point).
+const POINT_FLASH_S = 4; // how long the card highlights a point that just ended
+
 export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
   const sc = tl.score;
   if (!sc) return null; // older timelines: no card at all
@@ -21,6 +23,16 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
   const score = last?.score ?? { A: 0, B: 0 };
   const serving = (next ?? last)?.server;
   const servingTeam = serving?.[0] as "A" | "B" | undefined;
+  // What the last point did, so the card visibly moves even on side-outs (only
+  // the serving team can score, so many points leave the numbers unchanged).
+  const what = last
+    ? last.scored
+      ? `Point to Team ${last.winner} · ${score.A}-${score.B}`
+      : next && next.server[0] === last.server[0]
+        ? `No point · second server ${next.server}`
+        : `No point · side out, Team ${next ? next.server[0] : last.winner} to serve`
+    : null;
+  const fresh = !!last && t - last.end < POINT_FLASH_S;
   const call =
     next && servingTeam ? `${score[servingTeam]}-${score[servingTeam === "A" ? "B" : "A"]}-${next.serverNumber}` : null;
   return (
@@ -33,12 +45,23 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
           <div key={k} className={`team ${next && servingTeam === k ? "srv" : ""}`}>
             <i style={{ background: TEAM_COLOR[k] }} />
             <span>Team {k}</span>
-            <b className={last && !last.sure ? "unsure" : ""}>{score[k]}</b>
+            <b key={`${k}${score[k]}`} className={`${last && !last.sure ? "unsure" : ""} ${fresh && last?.scored && last.winner === k ? "bump" : ""}`}>{score[k]}</b>
           </div>
         ))}
       </div>
+      {what ? (
+        <div className={`mv-point ${fresh ? "fresh" : ""} ${last?.scored ? "scored" : ""}`} key={last?.n} aria-live="polite">
+          <span className="mv-sub">Point {last?.n} of {sc.points.length}</span> {what}
+        </div>
+      ) : null}
       <div className="mv-sub" style={{ marginTop: 4 }}>
-        {next ? (call ? `Next serve: ${call} · ${next.server} serving` : "") : last ? `End of video · ${score.A}-${score.B}` : ""}
+        {next ? (call ? `${t >= next.t ? "Serving now" : "Next serve"}: ${call} · ${next.server}` : "") : last
+            ? sc.finished
+              ? `Game over · Team ${score.A > score.B ? "A" : "B"} wins ${score.A}-${score.B}`
+              : sc.finished === false
+                ? `End of video · ${score.A}-${score.B} (the game wasn't finished in this video)`
+                : `End of video · ${score.A}-${score.B}`
+            : ""}
         {last && !last.sure ? " · last point uncertain" : ""}
       </div>
       <div className="mv-note" style={{ marginTop: 6 }}>Counted from the start of this video. If it starts mid-game, it shows the points in the video, not the full game score.</div>
