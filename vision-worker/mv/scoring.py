@@ -37,10 +37,12 @@ EXTRA_POINTS = 3        # this many points after a finished game means there is 
 P_TEAM, P_COURT, P_MISS = 0.97, 0.93, 0.12
 # Games are to 11, win by 2. Nobody usually plays on after that, and a video that runs on after the
 # last point has usually caught the end of the game. Both are only leanings, so clips and videos of
-# several games still work. A video that stops during or right after a rally says nothing.
+# several games still work. A video that stops during or right after a rally says nothing about the
+# score, with one exception: when that rally was played on game point, the game most likely ended there.
 GAME_TO = 11
 P_PLAY_ON, P_UNFINISHED = 0.05, 0.05
 RUNS_ON = 5.0           # seconds of video left after the last point
+P_ENDED_IT = 0.90       # the video stops right after a game-point rally: chance that the server won it
 # How the point ended -> did the last hitter win it. Learned from two hand-marked matches:
 # constant, landed in, landed out, own side, bounced twice, ball beyond the net afterwards.
 END_WEIGHTS = np.array([-0.74638, 0.44414, -0.72066, -0.21298, 0.31602, 0.81537])
@@ -413,6 +415,9 @@ class _Rules:
         self.right = np.array([_court_of(s, starts) == "R" for s in self.states])
         self.end = np.array([0. if _game_over(*s[3:]) else np.log(P_UNFINISHED) for s in self.states])
         self.starts = starts
+        # the serving team wins the game if it wins this point
+        self.game_point = np.array([not _game_over(*s[3:]) and _game_over(*_step(s, True, starts)[0][3:])
+                                    for s in self.states])
 
 
 _RULES = {}
@@ -486,9 +491,15 @@ def _decode(points, duration, n_samples=SAMPLES, seed=0):
     best, tables = None, []
     last = max([q["end"] for q in points if q["p_false"] < .5], default=0)
     ran_on = duration - last >= RUNS_ON
+    sure_ones = [i for i, q in enumerate(points) if q["p_false"] < .5]
+    last_i = max(sure_ones, key=lambda i: points[i]["end"]) if sure_ones and not ran_on else None
     for e in itertools.product("12", "12"):
         r = _rules(*e)
         W = _weights(points, r)
+        if last_i is not None:
+            here = r.game_point[r.src] & (r.missed < 0)
+            W[last_i] = W[last_i] + np.where(here & (r.win == 1), np.log(2 * P_ENDED_IT), 0) \
+                + np.where(here & (r.win == 0), np.log(2 * (1 - P_ENDED_IT)), 0)
         first = np.full(len(r.states), -np.inf)
         first[:len(r.first)] = np.where(r.right[:len(r.first)], 0, np.log(.2))
         V, S = [first], [first]    # best single match; all matches together
@@ -599,5 +610,5 @@ def estimate_score(path, frame_step, tracks, players, hits, events, held, ball, 
         return hide("several_games")
     if result["confidence"] < MIN_CONFIDENCE:
         return hide("low_confidence")
-    result.update(shown=True, final=final, points=listed)
+    result.update(shown=True, final=final, points=listed, finished=_game_over(final["A"], final["B"]))
     return result
