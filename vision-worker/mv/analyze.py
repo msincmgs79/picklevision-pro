@@ -15,6 +15,7 @@ import supervision as sv
 from trackers import ByteTrackTracker
 
 from .court import Court, on_court
+from .partners import looks, sample_step
 from .models import BallDetector, FarZoom, PersonSegmenter
 from .video import FrameReader
 
@@ -37,6 +38,7 @@ class Obs:
     court: tuple           # feet
     conf: float
     contour: np.ndarray | None  # int16 Nx2
+    look: np.ndarray | None = None  # clothing colours, every 0.4 s (see partners.py)
 
 
 @dataclass
@@ -45,6 +47,7 @@ class TrackInfo:
     hists: list = field(default_factory=list)
     best_crop: np.ndarray | None = None
     best_score: float = 0.0
+    best_k: int = -1
     n: int = 0
     n_on: int = 0
 
@@ -165,6 +168,7 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
     reader = FrameReader(path, src_fps, min(PROC_FPS, src_fps))
     proc_fps = reader.fps
     seg_every = max(1, round(proc_fps / min(SEG_FPS, proc_fps)))
+    look_every = sample_step(proc_fps, seg_every)
     W, H = info["width"], info["height"]
     court = Court(corners)
     segmenter = segmenter or PersonSegmenter()
@@ -220,7 +224,8 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
             inside = on_court(float(cx), float(cy))
             if inside:
                 ti.n_on += 1
-            obs.append(Obs(k, tid, box.copy(), foot, (float(cx), float(cy)), float(dets.confidence[j]), contour))
+            obs.append(Obs(k, tid, box.copy(), foot, (float(cx), float(cy)), float(dets.confidence[j]), contour,
+                           looks(frame, box) if k % look_every == 0 else None))
             if inside and ti.n % 4 == 1:
                 h = _appearance(frame, mcrop, box)
                 if h is not None:
@@ -233,6 +238,7 @@ def run_pass1(path: str, info: dict, corners, progress=None, segmenter=None, bal
                 if x2 - x1 > 8 and y2 - y1 > 16:
                     ti.best_crop = frame[y1:y2, x1:x2].copy()
                     ti.best_score = score
+                    ti.best_k = k
 
     n = 0
     for k, _t, frame in reader:

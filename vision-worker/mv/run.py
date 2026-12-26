@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from . import __version__, shotfilter
+from . import __version__, partners, shotfilter
 from .analyze import run_pass1
 from .court import Court
 from .events import ball_activity, classify_shots, clean_ball, detect_events, held_frames, pick_ball, rallies_from_hits, rallies_from_play
@@ -152,13 +152,26 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     if shotfilter.enabled() and shotfilter.camera_ok(corners, info["width"], info["height"]):
         # from here on every shot count comes from the filtered list
         hits, filtered = shotfilter.apply(path, info, p1.proc_fps, hits, rallies, ball)
+    # Last, so rallies, shots and score stay as they are: put partners' swapped names back.
+    before, changes = tracks, {}
+    try:
+        changes = partners.name_changes(tracks, partners.sample_step(p1.proc_fps, p1.seg_every))
+        if changes:
+            tracks, hits = partners.rename(changes, tracks, hits)
+    except Exception:
+        log.exception("partner names: left as they were")
+        tracks, changes = before, {}
     moves = {pid: movement(tr, p1.proc_fps) for pid, tr in tracks.items()}
     thumbs = {}
     for p in players:
         best = None
-        for t in ident[p["id"]]["tids"]:
+        for t in {o.tid for o in tracks[p["id"]].values()} if changes else ident[p["id"]]["tids"]:
             ti = p1.tracks.get(t)
-            if ti is not None and ti.best_crop is not None and (best is None or ti.best_score > best.best_score):
+            if ti is None or ti.best_crop is None:
+                continue
+            if changes and getattr(tracks[p["id"]].get(ti.best_k), "tid", None) != t:
+                continue  # this track's best picture shows the partner
+            if best is None or ti.best_score > best.best_score:
                 best = ti
         thumbs[p["id"]] = thumb(best.best_crop) if best else None
     meta = {
@@ -176,11 +189,13 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     }
     if filtered:
         meta["shotFilter"] = filtered
+    if changes:  # seconds of the match where two partners' names were the wrong way round
+        meta["namesPutRight"] = {"+".join(p): round(float(sw.sum()) * .4, 1) for p, (_, sw) in changes.items()}
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
     # moments that are neither clearly play nor clearly rest: the app must not say "between points"
     timeline["unknown"] = [{"start": round(a, 2), "end": round(b, 2)} for a, b in unknown]
     if scoring_on():
-        timeline["score"] = _score(path, info, p1, tracks, players, score_from[0], all_events, held, ball,
+        timeline["score"] = _score(path, info, p1, before, players, score_from[0], all_events, held, ball,
                                    score_from[1], corners)
     pr(1.0)
 

@@ -64,6 +64,14 @@ straight behind, `all` skips the check (tests only).
 If the model file is missing, less than `SHOT_FILTER_MIN_FREE_MB` (1200) is free on the graphics card, or
 anything else goes wrong, all hits are kept and the reason is logged. It needs no extra package.
 
+## Partner names
+Partners who cross can take each other's name in tracking partway through a match. `mv/partners.py`
+compares the two partners' clothes at the same moment, about every 0.4 s (so light and court end cancel out),
+and puts the names back where the difference turns round. Partners dressed too much alike are left as they
+were. It runs last, after rallies, shots and the score, so it changes only whose name is on shots, distance,
+speed and the player photo. The score keeps its own check. `meta.namesPutRight` gives the seconds put right
+per pair; if anything goes wrong the names are left as they were and the reason is logged. No extra package.
+
 ## Estimated score (off by default)
 With `VISION_SCORE=1` the timeline gets a `score` entry (`mv/scoring.py`): doubles with side-out
 scoring, worked out from who serves next and from where. `shown` says whether the app may show it
