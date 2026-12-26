@@ -434,11 +434,21 @@ def resolve(p1, player_names: dict | None = None, court=None):
             return 0.5
         return float((1 - np.dot(r, tmpl) / (na * nb)) / 2)
 
-    # Link phases in time order to the same people, keeping team-mates together.
+    # Link phases to the same people, keeping team-mates together. Start from the first phase with
+    # everyone on court (someone may still be missing when the video starts), go on to the end, and
+    # then back from there to the start.
     people = []      # {"team", "tmpl": _Template (raw, per end), "res": (sum, w), "obs", "tids", "near"}
-    for pi, ids in enumerate(phase_ids):
+    most = max((len(ids) for ids in phase_ids), default=0)
+    seed = next((pi for pi, ids in enumerate(phase_ids) if len(ids) == most), 0)
+    seed_near = []
+    for pi in [*range(seed, len(phase_ids)), *range(seed - 1, -1, -1)]:
+        ids, back = phase_ids[pi], pi < seed
         if not ids:
             continue
+        if pi < seed and seed_near:  # going back: everyone is where the seed phase had them
+            for per, near in zip(people, seed_near):
+                per["near"], per["obs"] = near, sorted(per["obs"], key=lambda o: o.k)
+            seed_near = []
         if not people:
             groups = sorted({x["group"] for x in ids}, key=lambda g: -len(g))
             for x in ids:
@@ -447,8 +457,10 @@ def resolve(p1, player_names: dict | None = None, court=None):
                 people.append({"team": groups.index(x["group"]) if len(groups) > 1 else 0, "tmpl": t,
                                "res": (x["res"] * x["w"], x["w"]) if x["res"] is not None else (None, 0.0),
                                "obs": list(x["obs"]), "tids": {c["tid"] for c in x["pieces"]}, "near": x["near"]})
+            seed_near = [per["near"] for per in people]
             continue
-        n_cross = crossings[pi - 1] if pi - 1 < len(crossings) else 0
+        gap = pi if back else pi - 1  # the changeover between this phase and the one linked before it
+        n_cross = crossings[gap] if gap < len(crossings) else 0
         cands_by = {}
         colour_by = {}
         for perm in itertools.permutations(range(len(people)), min(len(ids), len(people))):
@@ -458,7 +470,9 @@ def resolve(p1, player_names: dict | None = None, court=None):
             raw = 0.0
             for i in range(len(perm)):
                 for j in range(i + 1, len(perm)):
-                    if (ids[i]["group"] == ids[j]["group"]) != (people[perm[i]]["team"] == people[perm[j]]["team"]):
+                    # With someone missing (going back), the end they stand at says who plays together.
+                    together = ids[i]["near"] == ids[j]["near"] if back else ids[i]["group"] == ids[j]["group"]
+                    if together != (people[perm[i]]["team"] == people[perm[j]]["team"]):
                         ok = False
                         break
                 if not ok:
@@ -479,6 +493,8 @@ def resolve(p1, player_names: dict | None = None, court=None):
                     cost -= 0.4
                 # Short break: people are still roughly where they were.
                 last, first = per["obs"][-1] if per["obs"] else None, x["obs"][0]
+                if back and per["obs"]:
+                    last, first = min(per["obs"], key=lambda o: o.k), x["obs"][-1]
                 if last is not None:
                     dt = abs(first.k - last.k) / p1.proc_fps
                     if dt < 10 and n_cross < 2:

@@ -16,7 +16,7 @@ services:
       VISION_OUT_WIDTH: "${VISION_OUT_WIDTH:-1280}"
       VISION_UNLOAD_IDLE_S: "900"
       VISION_SCORE: "${VISION_SCORE:-0}"   # 1 = also write an estimated score to the timeline (test only)
-      SHOT_FILTER: "${SHOT_FILTER:-off}"   # on = leave false hits out of the shot list
+      SHOT_FILTER: "${SHOT_FILTER:-on}"   # on = leave false hits out of the shot list
       SHOT_FILTER_CAMERAS: "${SHOT_FILTER_CAMERAS:-corner,straight}"   # camera positions to use it for; "corner" = only behind a corner
     volumes:
       - vision-data:/data
