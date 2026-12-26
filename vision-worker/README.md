@@ -26,6 +26,7 @@ Tailscale Funnel path (`https://<host>/vision`) or on its own hostname later.
 | People + outlines | RF-DETR-Seg (small by default, `SEG_MODEL_SIZE`) | Apache-2.0 |
 | Tracking | ByteTrack (`trackers`) | Apache-2.0 |
 | Ball | PickleVision tracker v1: TrackNetV3 layout and starting weights, trained on our footage; weights are not in git, `BALL_MODEL` points at them | MIT (`mv/LICENSE-TrackNetV3`), our training |
+| False hits (off by default) | MoViNet-A2 layout and starting weights, trained on our footage (`mv/shotfilter.py`); weights are not in git, `SHOT_FILTER_MODEL` points at them | code MIT (`mv/LICENSE-MoViNet-pytorch`), Google's weights Apache-2.0 (`mv/LICENSE-MoViNet`), our training |
 | Hits, rallies, shot types | Rules in `mv/events.py`; when a rally is on: a small model over players and ball in `mv/play.py` | ours |
 
 Shot types are rule-based estimates until we train a classifier on labelled clips.
@@ -49,6 +50,18 @@ For more than one GPU, swap the in-process queue in `app.py` for a shared queue
 `BALL_TRACKNET_CONF` (0.4),
 `VISION_UNLOAD_IDLE_S` (900, frees GPU memory when idle), `ALLOWED_MEDIA_HOSTS`,
 `VISION_SCORE` (0; 1 adds the estimated score below).
+
+## Shot filter (off by default)
+With `SHOT_FILTER=on` a small video model looks at each hit and leaves out the ones where it is sure nobody
+played the ball. It runs after rallies, points and the score are worked out, so those never change. Serves,
+returns and the first shot of a rally always stay. Every shot count (points, players, teams, shots panel,
+activity graph) comes from the filtered list. `meta.shotFilter` in the timeline says what it did.
+It is used only when the camera stands behind a corner of the court or straight behind it, no higher than 8 ft
+(`mv/camera.py` works that out from the court corners). Side-on, high or unknown: the result is the same as
+with the filter off. `SHOT_FILTER_CAMERAS` lists the positions (`corner,straight`); `corner` leaves out
+straight behind, `all` skips the check (tests only).
+If the model file is missing, less than `SHOT_FILTER_MIN_FREE_MB` (1200) is free on the graphics card, or
+anything else goes wrong, all hits are kept and the reason is logged. It needs no extra package.
 
 ## Estimated score (off by default)
 With `VISION_SCORE=1` the timeline gets a `score` entry (`mv/scoring.py`): doubles with side-out
