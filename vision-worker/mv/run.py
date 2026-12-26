@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from . import __version__
+from . import __version__, shotfilter
 from .analyze import run_pass1
 from .court import Court
 from .events import ball_activity, classify_shots, clean_ball, detect_events, held_frames, pick_ball, rallies_from_hits, rallies_from_play
@@ -148,6 +148,10 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
     hits = [h for h in hits if "rally" in h]  # lone hits outside rallies are mostly noise
     classify_shots(hits, ball, p1.proc_fps, court, info["height"],
                    in_play if p1.ball_name.startswith("tracknet") else None)
+    filtered = None
+    if shotfilter.enabled() and shotfilter.camera_ok(corners, info["width"], info["height"]):
+        # from here on every shot count comes from the filtered list
+        hits, filtered = shotfilter.apply(path, info, p1.proc_fps, hits, rallies, ball)
     moves = {pid: movement(tr, p1.proc_fps) for pid, tr in tracks.items()}
     thumbs = {}
     for p in players:
@@ -170,6 +174,8 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
         "ballCoverage": round(float((~np.isnan(ball).any(1)).mean()), 3) if len(ball) else 0.0,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+    if filtered:
+        meta["shotFilter"] = filtered
     timeline = build_timeline(info, p1, players, moves, hits, bounces, rallies, thumbs, meta)
     # moments that are neither clearly play nor clearly rest: the app must not say "between points"
     timeline["unknown"] = [{"start": round(a, 2), "end": round(b, 2)} for a, b in unknown]

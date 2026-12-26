@@ -16,10 +16,14 @@ services:
       VISION_OUT_WIDTH: "${VISION_OUT_WIDTH:-1280}"
       VISION_UNLOAD_IDLE_S: "900"
       VISION_SCORE: "${VISION_SCORE:-0}"   # 1 = also write an estimated score to the timeline (test only)
+      SHOT_FILTER: "${SHOT_FILTER:-off}"   # on = leave false hits out of the shot list
+      SHOT_FILTER_CAMERAS: "${SHOT_FILTER_CAMERAS:-corner,straight}"   # camera positions to use it for; "corner" = only behind a corner
     volumes:
       - vision-data:/data
       # Our ball tracker's weights (not in git).
       - "${BALL_MODEL_FILE:-../../models/tracknet-pv1.pt}:/models/tracknet-pv1.pt:ro"
+      # Shot filter weights (not in git); only read when SHOT_FILTER=on.
+      - "${SHOT_FILTER_MODEL_FILE:-../../models/shotfilter-2.pt}:/models/shotfilter-2.pt:ro"
     ports:
       - "127.0.0.1:8001:8001"
     deploy:
