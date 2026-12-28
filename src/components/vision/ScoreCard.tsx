@@ -14,7 +14,7 @@ export function ScoreCard({ tl, t }: { tl: VisionTimeline; t: number }) {
       <div className="mv-card mv-score">
         <h3>Score</h3>
         <div className="mv-sub">
-          {sc.reason === "camera_angle" ? "Film from behind the court to get an automatic score." : "No score for this video. The AI wasn't sure enough to show one."}
+          {sc.reason === "camera_angle" ? "No score, because this wasn't filmed from behind the baseline. Film from there next time to get one." : "No score for this video. The AI wasn't sure enough to show one."}
         </div>
       </div>
     );

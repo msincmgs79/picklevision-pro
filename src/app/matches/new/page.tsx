@@ -7,6 +7,7 @@ import { createClient } from "../../../lib/supabase/client";
 import { isSupabaseConfigured } from "../../../lib/supabase/config";
 import { getPlanState, MAX_VIDEO_BYTES, PLAN_LABEL, type PlanState } from "../../../lib/plan";
 import { uploadVideo } from "../../../lib/upload";
+import { FilmingTips } from "../../../components/FilmingTips";
 import { clientDelete } from "../../../lib/storage/client";
 
 type Stage = "form" | "uploading" | "saving" | "done" | "error";
@@ -215,6 +216,7 @@ export default function NewMatchPage() {
 
         {/* details */}
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <FilmingTips />
           <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <Field label="Match title"><input style={inp} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tuesday league night" /></Field>
             <div style={{ display: "flex", gap: 10 }}>

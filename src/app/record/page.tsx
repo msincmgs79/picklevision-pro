@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { FilmingTips } from "../../components/FilmingTips";
 
 type Phase = "idle" | "ready" | "recording" | "review" | "processing" | "done";
 
@@ -209,6 +210,8 @@ export default function RecordPage() {
               <div className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>{error}</div>
             </div>
           )}
+
+          <FilmingTips />
 
           <div className="card">
             <div className="section-title" style={{ marginBottom: 12 }}>Capture checks</div>
