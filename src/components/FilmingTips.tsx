@@ -9,6 +9,7 @@ export function FilmingTips() {
       </p>
       <ul className="muted" style={{ fontSize: 13, margin: "10px 0 0", paddingLeft: 18, lineHeight: 1.6 }}>
         <li>Stand the phone behind the baseline, in line with the middle of the court</li>
+        <li>Set it at least 4 ft (1.2 m) high. Lower than that, the app misses more rallies</li>
         <li>Keep all four court corners in the picture</li>
         <li>Use a tripod or fence mount, and don&apos;t move it during the game</li>
       </ul>
