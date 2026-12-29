@@ -7,7 +7,9 @@ import { createClient } from "../../lib/supabase/client";
 import { VIDEO_BUCKET } from "../../lib/supabase/config";
 import { clientReadUrl } from "../../lib/storage/client";
 import {
+  MAX_SCORE_ANGLE,
   STAGE_LABEL,
+  courtLean,
   derive,
   fmtClock,
   idxAt,
@@ -239,6 +241,7 @@ export default function MatchVision({
   // ---------- not built yet ----------
   if (!tl || !d) {
     const pct = Math.round(((job?.progress as number) || 0) * 100);
+    const noScore = (courtLean(corners) ?? 0) > MAX_SCORE_ANGLE;
     const label = job ? (job.status === "queued" ? `${STAGE_LABEL.queued}${job.queuePosition ? ` (${job.queuePosition} ahead)` : ""}` : STAGE_LABEL[job.stage || ""] || "Working") : null;
     return (
       <div className="mv">
@@ -275,6 +278,11 @@ export default function MatchVision({
               {corners.length !== 4 ? (
                 <p className="mv-sub" style={{ marginBottom: 12 }}>
                   First, calibrate the court on the <Link href={`/matches/${match.id}`} style={{ color: "var(--primary)" }}>match page</Link> (tap the 4 court corners).
+                </p>
+              ) : noScore ? (
+                <p className="mv-warn">
+                  <b>This video won&apos;t get an automatic score.</b> It wasn&apos;t filmed from behind the baseline. You&apos;ll still get
+                  rallies, shots and player stats.
                 </p>
               ) : null}
               <button className="btn btn-primary" onClick={start} disabled={!videoUrl || corners.length !== 4} style={{ opacity: !videoUrl || corners.length !== 4 ? 0.6 : 1 }}>

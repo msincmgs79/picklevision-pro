@@ -23,7 +23,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "What do I need to record my matches?",
-    a: "Just a phone on a tripod placed behind the court. A clear, steady view of the full court gives the best results — no special cameras, sensors or wearables required.",
+    a: "Just a phone on a tripod behind the baseline, with the full court in view. Automatic scoring only works from there; from a corner or the side you still get rallies and player stats. No special cameras, sensors or wearables required.",
   },
   {
     q: "Does it work on my phone?",

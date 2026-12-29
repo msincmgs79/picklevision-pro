@@ -246,3 +246,29 @@ export function ballDataOk(tl: VisionTimeline): boolean {
   if (!tl.rallies?.length) return false;
   return tl.meta?.ballModel !== "none" && (c == null || c >= MIN_BALL_COVERAGE);
 }
+
+// ---------- where the camera stood ----------
+// Keep in step with MAX_ANGLE in vision-worker/mv/scoring.py: past this the worker hides the score.
+export const MAX_SCORE_ANGLE = 20;
+
+type P3 = [number, number, number];
+const cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/**
+ * How far the court's centre line leans in the picture, in degrees (0 = filmed from straight
+ * behind the baseline). Same measure as camera_angle() in the worker. Corners are the calibration
+ * taps: top-left, top-right, bottom-right, bottom-left. Null when they don't form a court.
+ */
+export function courtLean(corners: number[][]): number | null {
+  if (corners.length !== 4) return null;
+  const [tl, tr, br, bl] = corners.map(([x, y]) => [x, y, 1] as P3);
+  const top = cross(tl, tr);
+  const bottom = cross(bl, br);
+  const centre = cross(cross(tl, br), cross(tr, bl)); // the diagonals meet in the middle of the court
+  const vanish = cross(cross(tl, bl), cross(tr, br)); // where the sidelines meet
+  const mid = cross(centre, vanish); // the centre line runs through both
+  const a = cross(mid, top);
+  const b = cross(mid, bottom);
+  const deg = Math.abs((Math.atan2(b[0] / b[2] - a[0] / a[2], b[1] / b[2] - a[1] / a[2]) * 180) / Math.PI);
+  return Number.isFinite(deg) ? deg : null;
+}
