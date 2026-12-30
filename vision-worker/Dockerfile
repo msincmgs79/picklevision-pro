@@ -6,7 +6,8 @@ ENV PYTHONUNBUFFERED=1 \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility,video \
     VISION_DATA_DIR=/data/jobs \
     VISION_CACHE_DIR=/data/vcache \
-    BALL_MODEL=/models/tracknet-pv1.pt
+    BALL_MODEL=/models/tracknet-clean3a.pt \
+    BALL_TRACKNET_CONF=0.25
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg libgl1 libglib2.0-0 fonts-dejavu-core curl \

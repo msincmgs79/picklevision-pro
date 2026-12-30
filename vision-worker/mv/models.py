@@ -157,6 +157,8 @@ class BallDetector:
     def __init__(self):
         from .tracknet import BallTracker  # noqa: WPS433
 
-        path = os.getenv("BALL_MODEL", "/models/tracknet-pv1.pt")
-        self.tracker = BallTracker(path, float(os.getenv("BALL_TRACKNET_CONF", "0.4")), DEVICE)
-        self.name = "tracknet-v3-pv1"
+        path = os.getenv("BALL_MODEL", "/models/tracknet-clean3a.pt")
+        self.tracker = BallTracker(path, float(os.getenv("BALL_TRACKNET_CONF", "0.25")), DEVICE)
+        # Always starts with "tracknet": the ball steps in run.py depend on it (checked there).
+        stem = os.path.splitext(os.path.basename(path))[0]
+        self.name = "tracknet-v3-" + (stem[len("tracknet-"):] if stem.startswith("tracknet-") else stem)

@@ -43,8 +43,8 @@ if (-not (Test-Path $EnvFile)) {
 if (-not (Select-String -Path $EnvFile -Pattern '^GEMINI_API_KEY=.+' -Quiet)) { Fail "GEMINI_API_KEY is empty in laptop-server\.env" }
 
 Step "Checking the ball tracker file"
-$Ball = Join-Path $Root "models\tracknet-pv1.pt"
-if (-not (Test-Path $Ball)) { Fail "Missing $Ball. Copy it from G:\My Drive\Picklevision\models, then re-run." }
+$Ball = Join-Path $Root "models\tracknet-clean3a.pt"
+if (-not (Test-Path $Ball)) { Fail "Missing $Ball. Copy tracknet-clean3a-20261230.pt from G:\My Drive\Picklevision\models there under that name, then re-run." }
 
 Step "Building and starting the API (first build takes ~10 min)"
 Push-Location $PSScriptRoot

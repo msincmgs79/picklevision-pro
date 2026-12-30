@@ -21,10 +21,13 @@ services:
       VIDEO_CACHE_DIR: /vcache
       VIDEO_CACHE_TTL: "604800"            # keep 7 days since last use
       VIDEO_CACHE_MAX_BYTES: "42949672960" # 40 GB, oldest evicted first
+      BALL_MODEL_PATH: /models/tracknet-clean3a.pt
+      BALL_CONF: "0.25"                    # tested with these weights
     volumes:
       - video-cache:/vcache
       # Our ball tracker's weights (not in git; the same file Match Vision uses).
-      - "${BALL_MODEL_FILE:-../models/tracknet-pv1.pt}:/models/tracknet-pv1.pt:ro"
+      # New variable name, so an older BALL_MODEL_FILE in .env is not used.
+      - "${BALL_MODEL_FILE_CLEAN:-../models/tracknet-clean3a.pt}:/models/tracknet-clean3a.pt:ro"
     extra_hosts:
       # Belt and braces: even if a code path tried Roboflow, it can't reach it.
       - "detect.roboflow.com:0.0.0.0"
