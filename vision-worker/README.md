@@ -25,7 +25,7 @@ Tailscale Funnel path (`https://<host>/vision`) or on its own hostname later.
 |---|---|---|
 | People + outlines | RF-DETR-Seg (small by default, `SEG_MODEL_SIZE`) | Apache-2.0 |
 | Tracking | ByteTrack (`trackers`) | Apache-2.0 |
-| Ball | PickleVision tracker v1: TrackNetV3 layout and starting weights, trained on our footage; weights are not in git, `BALL_MODEL` points at them | MIT (`mv/LICENSE-TrackNetV3`), our training |
+| Ball | PickleVision clean tracker, round 3 (`tracknet-clean3a.pt`): TrackNetV3 layout, started from the original MIT checkpoint and trained only on our own hand-checked marks (no YOLO/Ultralytics data); weights are not in git, `BALL_MODEL` points at them. The job stops with an error if the ball model name does not start with `tracknet`, because the held-ball, play and rally steps depend on it | MIT (`mv/LICENSE-TrackNetV3`), our training |
 | False hits | MoViNet-A2 layout and starting weights, trained on our footage (`mv/shotfilter.py`); weights are not in git, `SHOT_FILTER_MODEL` points at them | code MIT (`mv/LICENSE-MoViNet-pytorch`), Google's weights Apache-2.0 (`mv/LICENSE-MoViNet`), our training |
 | Hits, rallies, shot types | Rules in `mv/events.py`; when a rally is on: a small model over players and ball in `mv/play.py` | ours |
 
@@ -47,7 +47,7 @@ For more than one GPU, swap the in-process queue in `app.py` for a shared queue
 ## Settings (env)
 `VISION_PROC_FPS` (30), `VISION_SEG_FPS` (15), `VISION_OUT_WIDTH` (1280),
 `SEG_MODEL_SIZE` (small), `SEG_THRESHOLD` (0.4),
-`BALL_TRACKNET_CONF` (0.4),
+`BALL_TRACKNET_CONF` (0.25),
 `VISION_UNLOAD_IDLE_S` (900, frees GPU memory when idle), `ALLOWED_MEDIA_HOSTS`,
 `VISION_SCORE` (0; 1 adds the estimated score below).
 
@@ -85,5 +85,5 @@ When the video stops right after a rally on game point, the server is taken to h
 
 
 ## Local test without a GPU
-`SEG_BACKEND=hog VISION_DEVICE=cpu BALL_MODEL=tracknet-pv1.pt python -m mv.run clip.mp4 --corners "[[x,y],...]"` runs
+`SEG_BACKEND=hog VISION_DEVICE=cpu BALL_MODEL=tracknet-clean3a.pt python -m mv.run clip.mp4 --corners "[[x,y],...]"` runs
 the whole pipeline with a crude OpenCV person detector (test only).

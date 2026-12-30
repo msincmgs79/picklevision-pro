@@ -114,6 +114,10 @@ def run(video, corners, out_dir, player_names=None, progress_cb=None, segmenter=
                     yield pid, o
                     break
 
+    if p1.ball_name != "none" and not p1.ball_name.startswith("tracknet"):
+        # The held-ball, play and rally steps below only run for a "tracknet" name; a renamed
+        # tracker would silently skip them and lose every score. Stop instead.
+        raise RuntimeError(f"ball model name {p1.ball_name!r} does not start with 'tracknet': ball steps would be skipped")
     ball = clean_ball(pick_ball(p1.ball, players_at), info["width"])
     audio_times = None
     if info.get("has_audio"):
